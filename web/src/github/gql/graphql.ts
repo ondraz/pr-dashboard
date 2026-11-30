@@ -338,7 +338,55 @@ export type OutstandingWorkFragment = { isDraft: boolean, headRefOid: string, re
         | { login: string }
         | { login: string }
         | { login: string }
-       | null } | null> | null } | null };
+       | null } | null> | null } | null } & { number?: number, title?: string, url?: string, body?: string, updatedAt?: string, mergeable?: MergeableState, headRefName?: string, baseRefName?: string, author?:
+    | { login: string }
+    | { login: string }
+    | { login: string }
+    | { login: string }
+    | { login: string }
+   | null, reviewRequests?: { nodes: Array<{ requestedReviewer:
+        | { login: string }
+        | { login: string }
+        | { login: string }
+        | Record<PropertyKey, never>
+       | null } | null> | null } | null, autoMergeRequest?: { mergeMethod: PullRequestMergeMethod, enabledBy:
+      | { login: string }
+      | { login: string }
+      | { login: string }
+      | { login: string }
+      | { login: string }
+     | null } | null, headRepositoryOwner?:
+    | { login: string }
+    | { login: string }
+   | null, headRepository?: { nameWithOwner: string } | null, baseRepository?: { nameWithOwner: string, owner:
+      | { login: string }
+      | { login: string }
+    , defaultBranchRef: { name: string } | null } | null };
+
+export type PullDetailFieldsFragment = { number: number, title: string, url: string, body: string, updatedAt: string, mergeable: MergeableState, headRefName: string, baseRefName: string, author:
+    | { login: string }
+    | { login: string }
+    | { login: string }
+    | { login: string }
+    | { login: string }
+   | null, reviewRequests: { nodes: Array<{ requestedReviewer:
+        | { login: string }
+        | { login: string }
+        | { login: string }
+        | Record<PropertyKey, never>
+       | null } | null> | null } | null, autoMergeRequest: { mergeMethod: PullRequestMergeMethod, enabledBy:
+      | { login: string }
+      | { login: string }
+      | { login: string }
+      | { login: string }
+      | { login: string }
+     | null } | null, headRepositoryOwner:
+    | { login: string }
+    | { login: string }
+   | null, headRepository: { nameWithOwner: string } | null, baseRepository: { nameWithOwner: string, owner:
+      | { login: string }
+      | { login: string }
+    , defaultBranchRef: { name: string } | null } | null };
 
 export type ReviewThreadsPageQueryVariables = Exact<{
   owner: string;
@@ -1373,6 +1421,57 @@ export const ReviewThreadPageFragmentDoc = new TypedDocumentString(`
   }
 }
     `, {"fragmentName":"ReviewThreadPage"}) as unknown as TypedDocumentString<ReviewThreadPageFragment, unknown>;
+export const PullDetailFieldsFragmentDoc = new TypedDocumentString(`
+    fragment PullDetailFields on PullRequest {
+  number
+  title
+  url
+  body
+  updatedAt
+  mergeable
+  author {
+    login
+  }
+  reviewRequests(first: 100) {
+    nodes {
+      requestedReviewer {
+        ... on User {
+          login
+        }
+        ... on Bot {
+          login
+        }
+        ... on Mannequin {
+          login
+        }
+      }
+    }
+  }
+  autoMergeRequest {
+    mergeMethod
+    enabledBy {
+      login
+    }
+  }
+  headRefName
+  headRepositoryOwner {
+    login
+  }
+  headRepository {
+    nameWithOwner
+  }
+  baseRefName
+  baseRepository {
+    nameWithOwner
+    owner {
+      login
+    }
+    defaultBranchRef {
+      name
+    }
+  }
+}
+    `, {"fragmentName":"PullDetailFields"}) as unknown as TypedDocumentString<PullDetailFieldsFragment, unknown>;
 export const OutstandingWorkFragmentDoc = new TypedDocumentString(`
     fragment OutstandingWork on PullRequest {
   reviewThreads(first: 100) {
@@ -1415,6 +1514,7 @@ export const OutstandingWorkFragmentDoc = new TypedDocumentString(`
       }
     }
   }
+  ...PullDetailFields @include(if: $withDetails)
 }
     fragment ReviewThreadPage on PullRequestReviewThreadConnection {
   pageInfo {
@@ -1441,6 +1541,55 @@ export const OutstandingWorkFragmentDoc = new TypedDocumentString(`
           login
         }
       }
+    }
+  }
+}
+fragment PullDetailFields on PullRequest {
+  number
+  title
+  url
+  body
+  updatedAt
+  mergeable
+  author {
+    login
+  }
+  reviewRequests(first: 100) {
+    nodes {
+      requestedReviewer {
+        ... on User {
+          login
+        }
+        ... on Bot {
+          login
+        }
+        ... on Mannequin {
+          login
+        }
+      }
+    }
+  }
+  autoMergeRequest {
+    mergeMethod
+    enabledBy {
+      login
+    }
+  }
+  headRefName
+  headRepositoryOwner {
+    login
+  }
+  headRepository {
+    nameWithOwner
+  }
+  baseRefName
+  baseRepository {
+    nameWithOwner
+    owner {
+      login
+    }
+    defaultBranchRef {
+      name
     }
   }
 }`, {"fragmentName":"OutstandingWork"}) as unknown as TypedDocumentString<OutstandingWorkFragment, unknown>;

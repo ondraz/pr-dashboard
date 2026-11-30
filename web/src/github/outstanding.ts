@@ -1,10 +1,12 @@
 import { copilotVerdict, latestCopilotReview } from "../logic/copilot.ts";
 import { createLimiter } from "../logic/limiter.ts";
+import type { PullDetail } from "../logic/stacks.ts";
 import { emptyOutstandingWork, type OutstandingWork, tallyThreads } from "../logic/unresolved.ts";
 import { type GitHubClient, type GraphqlResult, graphql } from "./client.ts";
 import { outstandingWorkFragment, reviewThreadsPageQuery } from "./documents.ts";
 import type {
     OutstandingWorkFragment as OutstandingWorkData,
+    PullDetailFieldsFragment,
     ReviewThreadsPageQuery,
     ReviewThreadsPageQueryVariables,
 } from "./gql/graphql.ts";
@@ -17,16 +19,18 @@ const CONCURRENCY = 3;
 export interface OutstandingOptions {
     /** Counts the viewer's own threads and the replies in them, and reads the viewer's reviews. */
     login?: string | null;
+    /** Reads what the stack index needs of each PR as well, into `detail`. */
+    details?: boolean;
     /** Called with the number of PRs read so far. */
     onProgress?: (done: number) => void;
 }
 
 /**
  * A query reading `OutstandingWork` for several PRs at once, one alias and three variables per PR,
- * plus `$viewer` and `$withViewer` for the viewer's own reviews.
+ * plus `$viewer` and `$withViewer` for the viewer's own reviews and `$withDetails` for `PullDetail`.
  */
 export function batchQuery(count: number): string {
-    const variables: string[] = ["$viewer: String", "$withViewer: Boolean!"];
+    const variables: string[] = ["$viewer: String", "$withViewer: Boolean!", "$withDetails: Boolean!"];
     const aliases: string[] = [];
     for (let n = 0; n < count; n++) {
         variables.push(`$owner${n}: String!, $name${n}: String!, $number${n}: Int!`);
@@ -39,6 +43,49 @@ export function batchQuery(count: number): string {
 
 type BatchData = Record<string, { pullRequest: OutstandingWorkData | null } | null>;
 
+const MERGEABLE: Record<string, boolean | null> = { MERGEABLE: true, CONFLICTING: false };
+
+/** The PR as the REST fields the stack index reads, from what the batch read with `$withDetails`. */
+export function pullDetailOf(pr: PullDetailFieldsFragment, isDraft: boolean): PullDetail {
+    const headOwner = pr.headRepositoryOwner?.login;
+    const baseOwner = pr.baseRepository?.owner.login;
+    return {
+        number: pr.number,
+        title: pr.title,
+        html_url: pr.url,
+        body: pr.body,
+        draft: isDraft,
+        mergeable: MERGEABLE[pr.mergeable] ?? null,
+        updated_at: pr.updatedAt,
+        user: pr.author ? { login: pr.author.login } : null,
+        requested_reviewers: (pr.reviewRequests?.nodes ?? []).flatMap((request) => {
+            const reviewer = request?.requestedReviewer;
+            return reviewer && "login" in reviewer ? [{ login: reviewer.login }] : [];
+        }),
+        auto_merge: pr.autoMergeRequest
+            ? {
+                  merge_method: pr.autoMergeRequest.mergeMethod.toLowerCase(),
+                  enabled_by: pr.autoMergeRequest.enabledBy ? { login: pr.autoMergeRequest.enabledBy.login } : null,
+              }
+            : null,
+        head: {
+            label: headOwner ? `${headOwner}:${pr.headRefName}` : null,
+            ref: pr.headRefName,
+            repo: pr.headRepository ? { full_name: pr.headRepository.nameWithOwner } : null,
+        },
+        base: {
+            label: baseOwner ? `${baseOwner}:${pr.baseRefName}` : null,
+            ref: pr.baseRefName,
+            repo: pr.baseRepository
+                ? {
+                      full_name: pr.baseRepository.nameWithOwner,
+                      default_branch: pr.baseRepository.defaultBranchRef?.name ?? null,
+                  }
+                : null,
+        },
+    };
+}
+
 /**
  * What each PR still owes: unresolved review threads, Copilot's latest verdict and merge-queue
  * membership, none of which REST exposes. PRs are read ten to a query; more than a page of threads
@@ -48,7 +95,7 @@ type BatchData = Record<string, { pullRequest: OutstandingWorkData | null } | nu
 export async function fetchOutstandingWork(
     client: GitHubClient,
     prs: readonly PrRef[],
-    { login, onProgress }: OutstandingOptions = {},
+    { login, details = false, onProgress }: OutstandingOptions = {},
 ): Promise<Map<string, OutstandingWork>> {
     const work = new Map<string, OutstandingWork>();
     const limit = createLimiter(CONCURRENCY);
@@ -70,6 +117,7 @@ export async function fetchOutstandingWork(
             const variables: Record<string, string | number | boolean | null> = {
                 viewer: login ?? null,
                 withViewer: !!login,
+                withDetails: details,
             };
             batch.forEach((pr, n) => {
                 const { owner, repo } = splitRepo(pr.repoFullName);
@@ -94,6 +142,9 @@ export async function fetchOutstandingWork(
                 found.copilot = copilotVerdict(latestCopilotReview(pullRequest.reviews?.nodes ?? []));
                 found.mergeQueue = pullRequest.mergeQueueEntry ?? null;
                 found.isDraft = pullRequest.isDraft;
+                if (details && pullRequest.number !== undefined) {
+                    found.detail = pullDetailOf(pullRequest as PullDetailFieldsFragment, pullRequest.isDraft);
+                }
                 found.headSha = pullRequest.headRefOid;
                 found.verdicts = (pullRequest.latestOpinionatedReviews?.nodes ?? []).flatMap((review) =>
                     review ? [{ state: review.state, user: review.author }] : [],

@@ -91,7 +91,13 @@ const handlers = [
             const key = `${variables[`owner${n}`]}/${variables[`name${n}`]}#${variables[`number${n}`]}`;
             const viewer = variables.withViewer ? String(variables.viewer) : null;
             data[`pr${n}`] = {
-                pullRequest: batchPullRequest(pulls[key], reviews[key] ?? [], threads[key] ?? [], viewer),
+                pullRequest: batchPullRequest(
+                    pulls[key],
+                    reviews[key] ?? [],
+                    threads[key] ?? [],
+                    viewer,
+                    !!variables.withDetails,
+                ),
             };
         }
         return HttpResponse.json({ data });

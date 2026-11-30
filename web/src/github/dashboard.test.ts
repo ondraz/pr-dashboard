@@ -88,7 +88,13 @@ const server = setupServer(
             const key = `${variables[`owner${n}`]}/${variables[`name${n}`]}#${variables[`number${n}`]}`;
             const viewer = variables.withViewer ? String(variables.viewer) : null;
             data[`pr${n}`] = {
-                pullRequest: batchPullRequest(pulls[key], reviews[key] ?? [], threads[key] ?? [], viewer),
+                pullRequest: batchPullRequest(
+                    pulls[key],
+                    reviews[key] ?? [],
+                    threads[key] ?? [],
+                    viewer,
+                    !!variables.withDetails,
+                ),
             };
         }
         return HttpResponse.json({ data });
@@ -120,7 +126,6 @@ describe("fetchViewerLogin", () => {
 
 describe("loadDashboard", () => {
     it("loads all three tabs with stacks, reviews and unresolved counts", async () => {
-        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
         const messages: string[] = [];
         const data = await loadDashboard(createGitHubClient({ token: "t" }), "alice", {
             onProgress: (message) => messages.push(message),
@@ -145,9 +150,8 @@ describe("loadDashboard", () => {
         expect(mid).toMatchObject({ reviewState: "APPROVED", unresolved: 0 });
         expect(data.repoNodes.find((node) => node.number === 10)?.author).toBe("bob");
 
-        // gadgets#21's details failed: it leaves the stacks but keeps its title's feature key.
+        // The batch read no details of gadgets#21: it leaves the stacks but keeps its title's feature key.
         expect(call).toMatchObject({ stackNode: null, feature: { key: "ticket:GEAR-5" } });
-        expect(warn).toHaveBeenCalledWith("Failed to fetch details for acme/gadgets#21:", expect.anything());
         const layout = listLayout(data.mine, data.repoNodes, "feature");
         expect(layout.features[0]?.sections.map((section) => section.repo)).toEqual(["acme/widgets", "acme/gadgets"]);
         expect(endpoint?.feature?.label).toBe("GEAR-5");
@@ -178,13 +182,9 @@ describe("loadDashboard", () => {
         expect(messages[0]).toBe("Searching pull requests…");
         expect(messages).toContain("Loading… repositories 0/2 · comments 0/4");
 
-        // REST reads only the details stacks need; reviews, draft state and heads come with the batch.
-        expect(restReads.sort()).toEqual([
-            "details acme/gadgets#21",
-            "details acme/widgets#11",
-            "details acme/widgets#12",
-            "details acme/widgets#13",
-        ]);
+        // No REST read per PR: details, reviews, draft state and heads all come with the batch, and
+        // only bob's widgets#10 under the stack is looked up by its head.
+        expect(restReads).toEqual([]);
     });
 
     it("loads without unresolved counts when GraphQL fails", async () => {

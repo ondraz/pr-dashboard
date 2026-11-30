@@ -85,19 +85,52 @@ export function outstanding(
     };
 }
 
+/** A REST pull request from `pullJson` as the batch's `PullDetailFields` read it. */
+export function pullDetailFields(pull: ReturnType<typeof pullJson>) {
+    const side = (one: typeof pull.head) => ({
+        owner: { login: one.label.split(":")[0] },
+        repo: { nameWithOwner: one.repo.full_name, defaultBranchRef: { name: one.repo.default_branch } },
+    });
+    const head = side(pull.head);
+    const base = side(pull.base);
+    const autoMerge = pull.auto_merge as { merge_method: string; enabled_by: { login: string } | null } | null;
+    return {
+        number: pull.number,
+        title: pull.title,
+        url: pull.html_url,
+        body: pull.body,
+        updatedAt: pull.updated_at,
+        mergeable: pull.mergeable === true ? "MERGEABLE" : pull.mergeable === false ? "CONFLICTING" : "UNKNOWN",
+        author: pull.user,
+        reviewRequests: {
+            nodes: (pull.requested_reviewers as { login: string }[]).map((user) => ({ requestedReviewer: user })),
+        },
+        autoMergeRequest: autoMerge
+            ? { mergeMethod: autoMerge.merge_method.toUpperCase(), enabledBy: autoMerge.enabled_by }
+            : null,
+        headRefName: pull.head.ref,
+        headRepositoryOwner: head.owner,
+        headRepository: { nameWithOwner: head.repo.nameWithOwner },
+        baseRefName: pull.base.ref,
+        baseRepository: { ...base.repo, owner: base.owner },
+    };
+}
+
 /**
  * What the batched query answers for one PR, as GitHub would: its threads, draft state and head,
- * each reviewer's latest approval or change request, and the viewer's own reviews when asked.
+ * each reviewer's latest approval or change request, the viewer's own reviews when asked, and the
+ * PR's details when asked.
  */
 export function batchPullRequest(
     pull: ReturnType<typeof pullJson> | undefined,
     reviews: readonly ReturnType<typeof review>[],
     threads: ReturnType<typeof thread>[],
     viewer: string | null,
+    withDetails = false,
 ) {
     const latest = new Map<string, ReturnType<typeof review>>();
     for (const one of reviews) if (one.state !== "COMMENTED") latest.set(one.user.login, one);
-    return outstanding(threads, {
+    const work = outstanding(threads, {
         isDraft: !!pull?.draft,
         headRefOid: pull?.head.sha ?? "unknown-sha",
         verdicts: [...latest.values()].map((one) => ({ state: one.state, author: one.user })),
@@ -112,4 +145,5 @@ export function batchPullRequest(
                   }))
             : undefined,
     });
+    return withDetails && pull ? { ...work, ...pullDetailFields(pull) } : work;
 }

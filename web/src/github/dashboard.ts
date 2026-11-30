@@ -15,14 +15,14 @@ import {
 import { readChangeFingerprint } from "./changeCheck.ts";
 import type { GitHubClient } from "./client.ts";
 import { fetchOutstandingWork } from "./outstanding.ts";
-import { type PrRef, repoOfSearchHit, splitRepo } from "./repos.ts";
+import { type PrRef, repoOfSearchHit } from "./repos.ts";
 import { fetchOpenPrByHead } from "./stack.ts";
 import { type FindPrByHead, fetchStackParents } from "./stackParents.ts";
 
 export type SearchHit = Endpoints["GET /search/issues"]["response"]["data"]["items"][number];
 
-// Requests in flight at once, next to the GraphQL pools' 3 each: far under GitHub's secondary
-// limit of 100 concurrent requests.
+// REST lookups of the colleague PRs a stack sits on in flight at once, next to the GraphQL pools'
+// 3 each: far under GitHub's secondary limit of 100 concurrent requests.
 const PR_REQUEST_CONCURRENCY = 12;
 
 interface ListedFields {
@@ -101,12 +101,12 @@ const refOf = (hit: SearchHit): PrRef => ({ repoFullName: repoOfSearchHit(hit), 
 const keyOf = (pr: PrRef) => `${pr.repoFullName}#${pr.number}`;
 
 /**
- * Everything the three tabs show. The searches run first; then the REST calls (the viewer's PRs'
- * details and the colleague PRs a stack sits on) and the batched GraphQL reads (threads, reviews,
- * draft state and head of every listed PR, ten to a query) run at once, each through its own small
- * pool. REST is kept to what stacks need, since a request per PR is what trips GitHub's secondary
- * limit. A PR whose details fail drops out of its stack; one whose batch fails shows no unresolved
- * count or review state; a failed search fails the load.
+ * Everything the three tabs show. The searches run first; then the batched GraphQL reads (threads,
+ * reviews, draft state and head of every listed PR, ten to a query, and for the viewer's own PRs
+ * the branches, reviewers and auto-merge the stacks need), each tab's through its own small pool.
+ * REST is left to looking up the colleague PRs a stack sits on, since a request per PR is what
+ * trips GitHub's secondary limit. A PR whose batch fails drops out of its stack and shows no
+ * unresolved count or review state; a failed search fails the load.
  */
 export async function loadDashboard(
     client: GitHubClient,
@@ -141,11 +141,12 @@ export async function loadDashboard(
 
     // Unresolved counts need only repo and number, so they run alongside the repository scan.
     const outstandingPromise = fetchOutstandingWork(client, mineHits.map(refOf), {
+        details: true,
         onProgress: (done) => progress.set("comments", done),
     }).catch((error: unknown) => {
         console.warn("Failed to read unresolved review state:", error);
         progress.set("comments", mineHits.length);
-        return new Map();
+        return new Map<string, OutstandingWork>();
     });
     const requestedWorkPromise = fetchOutstandingWork(client, requestedHits.map(refOf), { login }).catch(
         (error: unknown) => {
@@ -166,17 +167,6 @@ export async function loadDashboard(
             console.warn(`Failed to fetch ${label}:`, error);
             return null;
         });
-    const pullDetail = (pr: PrRef) =>
-        orNull(`details for ${keyOf(pr)}`, async () => {
-            const { owner, repo } = splitRepo(pr.repoFullName);
-            return (
-                await client.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
-                    owner,
-                    repo,
-                    pull_number: pr.number,
-                })
-            ).data;
-        });
     const findByHead: FindPrByHead = (repoFullName, label) =>
         orNull(`the PR with head ${label} in ${repoFullName}`, () => fetchOpenPrByHead(client, repoFullName, label));
 
@@ -192,10 +182,6 @@ export async function loadDashboard(
         };
     };
 
-    // A search hit lacks branches, reviewers and auto-merge, so every PR of the viewer's needs its
-    // own details call.
-    const details = new Map(mineHits.map((hit) => [keyOf(refOf(hit)), pullDetail(refOf(hit))]));
-
     // Each repo's stacks are the viewer's PRs there plus the colleague PRs they sit on. A repo
     // resolves on its own, so its PRs move on without waiting for the slowest one.
     const stackIndexes = new Map(
@@ -203,13 +189,11 @@ export async function loadDashboard(
             repo,
             (async () => {
                 try {
-                    const own = (
-                        await Promise.all(
-                            mineHits
-                                .filter((hit) => repoOfSearchHit(hit) === repo)
-                                .map((hit) => details.get(keyOf(refOf(hit)))),
-                        )
-                    ).filter((detail): detail is NonNullable<typeof detail> => !!detail);
+                    // A search hit lacks branches, reviewers and auto-merge; the batch read them.
+                    const outstanding = await outstandingPromise;
+                    const own = mineHits
+                        .filter((hit) => repoOfSearchHit(hit) === repo)
+                        .flatMap((hit) => outstanding.get(keyOf(refOf(hit)))?.detail ?? []);
                     const parents = await fetchStackParents(repo, own, findByHead);
                     return buildStackIndex([...own, ...parents], repo);
                 } catch (error) {

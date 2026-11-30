@@ -107,6 +107,60 @@ export const outstandingWorkFragment = graphql(`
                 }
             }
         }
+        # What the stack index reads of the viewer's own PRs, which REST would take a request each for.
+        ...PullDetailFields @include(if: $withDetails)
+    }
+`);
+
+export const pullDetailFragment = graphql(`
+    fragment PullDetailFields on PullRequest {
+        number
+        title
+        url
+        body
+        updatedAt
+        mergeable
+        author {
+            login
+        }
+        reviewRequests(first: 100) {
+            nodes {
+                requestedReviewer {
+                    ... on User {
+                        login
+                    }
+                    ... on Bot {
+                        login
+                    }
+                    ... on Mannequin {
+                        login
+                    }
+                }
+            }
+        }
+        autoMergeRequest {
+            mergeMethod
+            enabledBy {
+                login
+            }
+        }
+        headRefName
+        headRepositoryOwner {
+            login
+        }
+        headRepository {
+            nameWithOwner
+        }
+        baseRefName
+        baseRepository {
+            nameWithOwner
+            owner {
+                login
+            }
+            defaultBranchRef {
+                name
+            }
+        }
     }
 `);
 

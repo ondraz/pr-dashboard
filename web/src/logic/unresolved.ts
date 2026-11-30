@@ -1,5 +1,6 @@
 import { type CopilotVerdict, copilotVerdict, latestCopilotReview, type ReviewLike } from "./copilot.ts";
 import type { RestReview } from "./reviews.ts";
+import type { PullDetail } from "./stacks.ts";
 
 export interface MergeQueueEntry {
     position?: number | null;
@@ -42,6 +43,8 @@ export interface OutstandingWork {
     verdicts: RestReview[] | null;
     /** The viewer's own reviews, oldest first; null when not asked for or not read. */
     viewerReviews: RestReview[] | null;
+    /** What the stack index reads; null when not asked for or not read. */
+    detail: PullDetail | null;
 }
 
 export function emptyOutstandingWork(): OutstandingWork {
@@ -57,6 +60,7 @@ export function emptyOutstandingWork(): OutstandingWork {
         headSha: null,
         verdicts: null,
         viewerReviews: null,
+        detail: null,
     };
 }
 
