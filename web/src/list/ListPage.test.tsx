@@ -516,6 +516,28 @@ describe("ListPage with the GitHub App", () => {
         expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
     });
 
+    it("loads the list once, with the app's token, when a pasted one is saved too", async () => {
+        // Both tokens work here, so a refresh started with the pasted one would run to the end.
+        const sentWith: string[] = [];
+        const record = ({ request }: { request: Request }) => {
+            // Answering nothing hands the request on to the handlers above.
+            sentWith.push(`${new URL(request.url).pathname} ${request.headers.get("authorization")}`);
+        };
+        server.use(http.get(`${API}/user`, record), http.get(`${API}/search/issues`, record));
+        sessionStorage.setItem("gh_token", "ghp_test");
+        const auth = new FakeAuthApi();
+        auth.accessToken = "ghu_first";
+        renderPage(auth);
+
+        await loaded();
+        expect(sentWith).toEqual([
+            "/user token ghu_first",
+            "/search/issues token ghu_first",
+            "/search/issues token ghu_first",
+            "/search/issues token ghu_first",
+        ]);
+    });
+
     it("falls back to the pasted token once the server can no longer renew the app's", async () => {
         server.use(
             http.get(`${API}/user`, ({ request }) =>
