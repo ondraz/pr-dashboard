@@ -1,14 +1,29 @@
 import { graphql } from "./gql/index.ts";
 
+// Sent once per search, the other two left out: GitHub resolves a query's searches one after
+// another, and all three in one query ran past its 10-second limit. Only the viewer's own PRs show
+// conflicts, so only that search asks for mergeability, which GitHub may work out on the spot.
 export const changeProbeQuery = graphql(`
-    query ChangeProbe($mine: String!, $requested: String!, $reviewed: String!) {
-        mine: search(type: ISSUE, query: $mine, first: 100) {
+    query ChangeProbe(
+        $mine: String!
+        $requested: String!
+        $reviewed: String!
+        $withMine: Boolean!
+        $withRequested: Boolean!
+        $withReviewed: Boolean!
+    ) {
+        mine: search(type: ISSUE, query: $mine, first: 100) @include(if: $withMine) {
+            ...ChangeProbeHits
+            nodes {
+                ... on PullRequest {
+                    mergeable
+                }
+            }
+        }
+        requested: search(type: ISSUE, query: $requested, first: 100) @include(if: $withRequested) {
             ...ChangeProbeHits
         }
-        requested: search(type: ISSUE, query: $requested, first: 100) {
-            ...ChangeProbeHits
-        }
-        reviewed: search(type: ISSUE, query: $reviewed, first: 100) {
+        reviewed: search(type: ISSUE, query: $reviewed, first: 100) @include(if: $withReviewed) {
             ...ChangeProbeHits
         }
     }
@@ -20,8 +35,6 @@ export const changeProbeQuery = graphql(`
                 id
                 updatedAt
                 headRefOid
-                mergeable
-                reviewDecision
                 isDraft
                 mergeQueueEntry {
                     position
@@ -42,6 +55,7 @@ export const reviewThreadPageFragment = graphql(`
             comments(first: 1) {
                 totalCount
                 nodes {
+                    state
                     pullRequestReview {
                         id
                     }
@@ -81,6 +95,84 @@ export const outstandingWorkFragment = graphql(`
         mergeQueueEntry {
             position
             state
+        }
+        isDraft
+        headRefOid
+        # Each reviewer's latest approval or change request, which decides the PR's review state.
+        latestOpinionatedReviews(first: 100) {
+            nodes {
+                state
+                author {
+                    login
+                }
+            }
+        }
+        # The viewer's own reviews, oldest first, for the review tabs; asked for only there.
+        viewerReviews: reviews(last: 100, author: $viewer) @include(if: $withViewer) {
+            nodes {
+                state
+                submittedAt
+                commit {
+                    oid
+                }
+                author {
+                    login
+                }
+            }
+        }
+        # What the stack index reads of the viewer's own PRs, which REST would take a request each for.
+        ...PullDetailFields @include(if: $withDetails)
+    }
+`);
+
+export const pullDetailFragment = graphql(`
+    fragment PullDetailFields on PullRequest {
+        number
+        title
+        url
+        body
+        updatedAt
+        mergeable
+        author {
+            login
+        }
+        reviewRequests(first: 100) {
+            nodes {
+                requestedReviewer {
+                    ... on User {
+                        login
+                    }
+                    ... on Bot {
+                        login
+                    }
+                    ... on Mannequin {
+                        login
+                    }
+                }
+            }
+        }
+        autoMergeRequest {
+            mergeMethod
+            enabledBy {
+                login
+            }
+        }
+        headRefName
+        headRepositoryOwner {
+            login
+        }
+        headRepository {
+            nameWithOwner
+        }
+        baseRefName
+        baseRepository {
+            nameWithOwner
+            owner {
+                login
+            }
+            defaultBranchRef {
+                name
+            }
         }
     }
 `);

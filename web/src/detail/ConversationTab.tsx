@@ -1,92 +1,38 @@
-import { type ReactNode, useMemo } from "react";
+import { Link } from "@tanstack/react-router";
+import { type ReactNode, useMemo, useState } from "react";
+import { useKeys } from "../app/keys.ts";
+import { useWriteAccess } from "../app/writeAccess.tsx";
 import type { ReviewThread } from "../github/pullRequest.ts";
-import { CommitIcon } from "../list/icons.tsx";
+import { CommitIcon, PrOpenIcon } from "../list/icons.tsx";
 import { External } from "../list/PrRows.tsx";
 import {
     buildConversation,
     type CommitNode,
     type ConversationItem,
+    conversationAnchor,
     type EventNode,
-    hunkTail,
+    itemMoments,
     type ReviewNode,
+    unresolvedOnly,
+    withCommits,
 } from "../logic/conversation.ts";
 import { labelColor } from "../logic/labels.ts";
+import type { PrRoute } from "../logic/prRoute.ts";
 import { timeAgo } from "../logic/time.ts";
-import { Markdown } from "./Markdown.tsx";
+import { prUnresolvedSummary } from "../logic/unresolved.ts";
+import { CommentBody } from "./CommentBody.tsx";
+import { NewTag, useIsNew } from "./NewTag.tsx";
+import { PrComment } from "./PrComment.tsx";
 import { useOpenPr } from "./PrContext.tsx";
+import { stepThread, Thread, When, Who } from "./Thread.tsx";
+import { usePullRequestCommits } from "./usePullRequest.ts";
 
-interface Actor {
-    login: string;
-    avatarUrl?: string;
-    url?: string;
-}
-
-function Who({ actor }: { actor: Actor | null | undefined }) {
-    const login = actor?.login ?? "ghost";
-    return (
-        <span className="who">
-            {actor?.avatarUrl && <img className="avatar" src={actor.avatarUrl} alt="" width={20} height={20} />}
-            <External href={actor?.url ?? `https://github.com/${login}`}>{login}</External>
-        </span>
-    );
-}
-
-function When({ at, href }: { at: string; href?: string }) {
-    const text = timeAgo(at);
-    return (
-        <time className="when" dateTime={at} title={new Date(at).toLocaleString()}>
-            {href ? <External href={href}>{text}</External> : text}
-        </time>
-    );
-}
-
-function Card({ header, html, empty = "" }: { header: ReactNode; html: string; empty?: string }) {
+function Card({ header, children }: { header: ReactNode; children: ReactNode }) {
     return (
         <div className="timeline-card">
             <div className="timeline-card-header">{header}</div>
-            <div className="timeline-card-body">
-                {html.trim() ? <Markdown html={html} /> : <p className="muted">{empty}</p>}
-            </div>
+            <div className="timeline-card-body">{children}</div>
         </div>
-    );
-}
-
-function Thread({ thread }: { thread: ReviewThread }) {
-    const comments = (thread.comments.nodes ?? []).filter((comment) => !!comment);
-    const first = comments[0];
-    const line = thread.line ?? thread.originalLine;
-    const start = thread.startLine ?? thread.originalStartLine;
-    const where =
-        thread.subjectType === "FILE" ? "" : line ? `:${start && start !== line ? `${start}-` : ""}${line}` : "";
-    return (
-        <details className="thread" open={!thread.isResolved}>
-            <summary>
-                <code>
-                    {thread.path}
-                    {where}
-                </code>
-                {thread.isOutdated && <span className="thread-tag">Outdated</span>}
-                {thread.isResolved && <span className="thread-tag">Resolved</span>}
-            </summary>
-            {first?.diffHunk && thread.subjectType !== "FILE" && (
-                <pre className="hunk">
-                    {hunkTail(first.diffHunk).map((row, n) => (
-                        // biome-ignore lint/suspicious/noArrayIndexKey: the lines of one fixed hunk
-                        <div key={n} className={`hunk-${row.kind}`}>
-                            {row.text || " "}
-                        </div>
-                    ))}
-                </pre>
-            )}
-            {comments.map((comment) => (
-                <div key={comment.id} className="thread-comment">
-                    <div className="thread-comment-header">
-                        <Who actor={comment.author} /> <When at={comment.createdAt} href={comment.url} />
-                    </div>
-                    <Markdown html={comment.bodyHTML} />
-                </div>
-            ))}
-        </details>
     );
 }
 
@@ -100,14 +46,15 @@ function Review({ review, threads }: { review: ReviewNode; threads: ReviewThread
     const verb = REVIEW_VERB[review.state] ?? "reviewed";
     const at = review.submittedAt ?? review.createdAt;
     return (
-        <div className={`timeline-review review-${review.state.toLowerCase()}`}>
+        <div id={conversationAnchor(review.id)} className={`timeline-review review-${review.state.toLowerCase()}`}>
             <div className="timeline-event">
                 <Who actor={review.author} /> {verb} <When at={at} href={review.url} />
+                <NewTag at={at} author={review.author?.login} />
             </div>
             {review.bodyHTML.trim() && (
                 <div className="timeline-card">
                     <div className="timeline-card-body">
-                        <Markdown html={review.bodyHTML} />
+                        <CommentBody kind="review" comment={review} />
                     </div>
                 </div>
             )}
@@ -118,26 +65,39 @@ function Review({ review, threads }: { review: ReviewNode; threads: ReviewThread
     );
 }
 
-function Commits({ commits, prUrl }: { commits: CommitNode["commit"][]; prUrl: string }) {
-    const author = commits[0]?.author;
+/** A run of commits as one row that opens to list them, open already when any of them is new. */
+function Commits({ commits, route }: { commits: CommitNode["commit"][]; route: PrRoute }) {
+    const isNew = useIsNew();
+    const last = commits.at(-1);
+    const anyNew = commits.some((commit) => isNew(commit.committedDate, commit.author?.user?.login));
     return (
-        <div className="timeline-commits">
-            <div className="timeline-event">
+        <details className="timeline-commits activity-row" open={anyNew}>
+            <summary className="timeline-event">
                 <CommitIcon />
-                <span className="who">{author?.user?.login ?? author?.name ?? "Someone"}</span> added{" "}
-                {commits.length === 1 ? "a commit" : `${commits.length} commits`}
-            </div>
+                <span className="activity-what">{commits.length === 1 ? "1 commit" : `${commits.length} commits`}</span>{" "}
+                {last && <When at={last.committedDate} />}
+                {anyNew && (
+                    <span className="new-tag" title="Since you last opened this pull request">
+                        New
+                    </span>
+                )}
+            </summary>
             <ul className="commit-list">
                 {commits.map((commit) => (
                     <li key={commit.oid}>
                         <span className="commit-headline">{commit.messageHeadline}</span>
-                        <External className="sha" href={`${prUrl}/commits/${commit.oid}`}>
+                        <NewTag at={commit.committedDate} author={commit.author?.user?.login} />
+                        <Link
+                            className="sha"
+                            to="/$owner/$repo/pull/$number/commits/$sha"
+                            params={{ ...route, sha: commit.oid }}
+                        >
                             {commit.abbreviatedOid}
-                        </External>
+                        </Link>
                     </li>
                 ))}
             </ul>
-        </div>
+        </details>
     );
 }
 
@@ -214,7 +174,7 @@ function eventText(event: EventNode): ReactNode {
     }
 }
 
-function Item({ item, prUrl }: { item: ConversationItem; prUrl: string }) {
+function Item({ item, route }: { item: ConversationItem; route: PrRoute }) {
     switch (item.kind) {
         case "comment":
             return (
@@ -223,19 +183,22 @@ function Item({ item, prUrl }: { item: ConversationItem; prUrl: string }) {
                         <>
                             <Who actor={item.comment.author} /> commented{" "}
                             <When at={item.comment.createdAt} href={item.comment.url} />
+                            <NewTag at={item.comment.createdAt} author={item.comment.author?.login} />
                         </>
                     }
-                    html={item.comment.bodyHTML}
-                />
+                >
+                    <CommentBody kind="issue" comment={item.comment} />
+                </Card>
             );
         case "review":
             return <Review review={item.review} threads={item.threads} />;
         case "commits":
-            return <Commits commits={item.commits} prUrl={prUrl} />;
+            return <Commits commits={item.commits} route={route} />;
         case "event":
             return (
-                <div className="timeline-event">
+                <div className="timeline-event activity-row">
                     <Who actor={item.event.actor} /> {eventText(item.event)} <When at={item.event.createdAt} />
+                    <NewTag at={item.event.createdAt} author={item.event.actor?.login} />
                 </div>
             );
         case "threads":
@@ -265,31 +228,113 @@ function itemKey(item: ConversationItem): string {
     }
 }
 
-/** The description, then everything that happened on the PR, as on GitHub's Conversation tab. */
+type Shown = "all" | "unresolved";
+
+/** How much is new since the reader last had the PR open, and a way to get to the first of it. */
+function NewSince({ items }: { items: readonly ConversationItem[] }) {
+    const { lastOpened } = useOpenPr();
+    const isNew = useIsNew();
+    const count = items.flatMap(itemMoments).filter((moment) => isNew(moment.at, moment.author)).length;
+    if (!lastOpened || !count) return null;
+    return (
+        <div className="timeline-note new-since">
+            {count} new {count === 1 ? "entry" : "entries"} since you last opened this pull request{" "}
+            {timeAgo(lastOpened.at)}, marked New.{" "}
+            <button
+                type="button"
+                className="link-btn"
+                onClick={() => document.querySelector(".conversation .new-tag")?.scrollIntoView({ block: "center" })}
+            >
+                Go to the first
+            </button>
+        </div>
+    );
+}
+
+/** The description, then everything that happened on the PR, newest last. */
 export function ConversationTab() {
-    const { detail } = useOpenPr();
+    const { route, detail } = useOpenPr();
     const { pr, timeline, threads, complete } = detail;
-    const items = useMemo(() => buildConversation(timeline, threads), [timeline, threads]);
+    // GitHub left entries out of the timeline: commits, for a token that cannot read the repository's contents.
+    const commits = usePullRequestCommits(route, detail.withheld > 0).data?.commits;
+    const items = useMemo(
+        () => buildConversation(commits ? withCommits(timeline, commits) : timeline, threads),
+        [timeline, commits, threads],
+    );
+    const summary = useMemo(() => prUnresolvedSummary(threads, pr.reviews?.nodes ?? []), [threads, pr.reviews]);
+    const [shown, setShown] = useState<Shown>("all");
+    const visible = useMemo(
+        () => (shown === "all" ? items : unresolvedOnly(items, summary.copilotVerdict?.id ?? null)),
+        [shown, items, summary.copilotVerdict],
+    );
+    const { canWrite } = useWriteAccess(route);
+    useKeys({
+        n: () => stepThread(".conversation", 1),
+        p: () => stepThread(".conversation", -1),
+        c: () => {
+            const box = document.querySelector<HTMLTextAreaElement>(".pr-comment textarea");
+            if (!box) return false;
+            box.scrollIntoView({ block: "center" });
+            box.focus();
+        },
+    });
     return (
         <div className="conversation">
-            <Card
-                header={
-                    <>
-                        <Who actor={pr.author} /> opened this <When at={pr.createdAt} />
-                    </>
-                }
-                html={pr.bodyHTML}
-                empty="No description provided."
-            />
-            {items.map((item) => (
-                <Item key={itemKey(item)} item={item} prUrl={pr.url} />
-            ))}
-            {!complete && (
-                <div className="timeline-note">
-                    This conversation is longer than the page reads;{" "}
-                    <External href={pr.url}>the rest is on GitHub</External>.
+            <div className="pr-description">
+                <CommentBody
+                    kind="description"
+                    emptyText="No description provided."
+                    comment={{
+                        id: pr.id,
+                        body: pr.body,
+                        bodyHTML: pr.bodyHTML,
+                        viewerCanUpdate: pr.viewerCanUpdate,
+                        viewerCanReact: pr.viewerCanReact,
+                        reactionGroups: pr.reactionGroups,
+                    }}
+                />
+            </div>
+            <section className="activity" aria-label="Activity">
+                <div className="activity-head">
+                    <h2>Activity</h2>
+                    <fieldset className="segmented" aria-label="Show in the activity">
+                        <button
+                            type="button"
+                            className="step-btn"
+                            aria-pressed={shown === "all"}
+                            onClick={() => setShown("all")}
+                        >
+                            All activity
+                        </button>
+                        <button
+                            type="button"
+                            className="step-btn"
+                            aria-pressed={shown === "unresolved"}
+                            onClick={() => setShown("unresolved")}
+                        >
+                            Unresolved <span className="tab-count">{summary.unresolved}</span>
+                        </button>
+                    </fieldset>
                 </div>
-            )}
+                <NewSince items={visible} />
+                {shown === "all" && (
+                    <div className="timeline-event activity-row">
+                        <PrOpenIcon />
+                        <Who actor={pr.author} /> opened this pull request <When at={pr.createdAt} />
+                    </div>
+                )}
+                {visible.map((item) => (
+                    <Item key={itemKey(item)} item={item} route={route} />
+                ))}
+                {shown === "unresolved" && !visible.length && <div className="empty">Nothing is unresolved.</div>}
+                {!complete && (
+                    <div className="timeline-note">
+                        This conversation is longer than the page reads;{" "}
+                        <External href={pr.url}>the rest is on GitHub</External>.
+                    </div>
+                )}
+            </section>
+            {canWrite && <PrComment />}
         </div>
     );
 }

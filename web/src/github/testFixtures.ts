@@ -64,11 +64,86 @@ export function thread(isResolved: boolean, starter: string, lastAuthor: string,
 
 export function outstanding(
     threads: ReturnType<typeof thread>[],
-    { reviews = [] as unknown[], nextCursor = null as string | null, mergeQueueEntry = null as unknown } = {},
+    {
+        reviews = [] as unknown[],
+        nextCursor = null as string | null,
+        mergeQueueEntry = null as unknown,
+        isDraft = false,
+        headRefOid = "head-sha",
+        verdicts = [] as { state: string; author: { login: string } }[],
+        viewerReviews = undefined as unknown[] | undefined,
+    } = {},
 ) {
     return {
         reviewThreads: { pageInfo: { hasNextPage: nextCursor !== null, endCursor: nextCursor }, nodes: threads },
         reviews: { nodes: reviews },
         mergeQueueEntry,
+        isDraft,
+        headRefOid,
+        latestOpinionatedReviews: { nodes: verdicts },
+        ...(viewerReviews ? { viewerReviews: { nodes: viewerReviews } } : {}),
     };
+}
+
+/** A REST pull request from `pullJson` as the batch's `PullDetailFields` read it. */
+export function pullDetailFields(pull: ReturnType<typeof pullJson>) {
+    const side = (one: typeof pull.head) => ({
+        owner: { login: one.label.split(":")[0] },
+        repo: { nameWithOwner: one.repo.full_name, defaultBranchRef: { name: one.repo.default_branch } },
+    });
+    const head = side(pull.head);
+    const base = side(pull.base);
+    const autoMerge = pull.auto_merge as { merge_method: string; enabled_by: { login: string } | null } | null;
+    return {
+        number: pull.number,
+        title: pull.title,
+        url: pull.html_url,
+        body: pull.body,
+        updatedAt: pull.updated_at,
+        mergeable: pull.mergeable === true ? "MERGEABLE" : pull.mergeable === false ? "CONFLICTING" : "UNKNOWN",
+        author: pull.user,
+        reviewRequests: {
+            nodes: (pull.requested_reviewers as { login: string }[]).map((user) => ({ requestedReviewer: user })),
+        },
+        autoMergeRequest: autoMerge
+            ? { mergeMethod: autoMerge.merge_method.toUpperCase(), enabledBy: autoMerge.enabled_by }
+            : null,
+        headRefName: pull.head.ref,
+        headRepositoryOwner: head.owner,
+        headRepository: { nameWithOwner: head.repo.nameWithOwner },
+        baseRefName: pull.base.ref,
+        baseRepository: { ...base.repo, owner: base.owner },
+    };
+}
+
+/**
+ * What the batched query answers for one PR, as GitHub would: its threads, draft state and head,
+ * each reviewer's latest approval or change request, the viewer's own reviews when asked, and the
+ * PR's details when asked.
+ */
+export function batchPullRequest(
+    pull: ReturnType<typeof pullJson> | undefined,
+    reviews: readonly ReturnType<typeof review>[],
+    threads: ReturnType<typeof thread>[],
+    viewer: string | null,
+    withDetails = false,
+) {
+    const latest = new Map<string, ReturnType<typeof review>>();
+    for (const one of reviews) if (one.state !== "COMMENTED") latest.set(one.user.login, one);
+    const work = outstanding(threads, {
+        isDraft: !!pull?.draft,
+        headRefOid: pull?.head.sha ?? "unknown-sha",
+        verdicts: [...latest.values()].map((one) => ({ state: one.state, author: one.user })),
+        viewerReviews: viewer
+            ? reviews
+                  .filter((one) => one.user.login === viewer)
+                  .map((one) => ({
+                      state: one.state,
+                      submittedAt: one.submitted_at,
+                      commit: { oid: one.commit_id },
+                      author: one.user,
+                  }))
+            : undefined,
+    });
+    return withDetails && pull ? { ...work, ...pullDetailFields(pull) } : work;
 }

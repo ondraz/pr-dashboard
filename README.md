@@ -53,20 +53,171 @@ title, opens it on GitHub instead. The page lives at the same path as on GitHub
 (`/owner/repo/pull/123`, `.../commits`), so swapping `github.com` for `localhost:6789` in a link
 opens the PR here, and back, forward and reload work. **Pull requests** goes back to the list,
 scrolled where it was, with its tab and collapsed sections as they were. The list keeps
-refreshing meanwhile.
+refreshing meanwhile. **Previous** and **Next**, or `[` and `]`, open the PRs either side of this
+one in the list as its tab, filters and grouping currently show it.
 
-- The header: title, state, `base` from `head`, the author, and the list's badges (auto-merge or
-  merge-queue position, conflicts, unresolved count, cross-repo set, Claude session buttons)
+Coming back to a PR marks what others added since you last had it open: comments, reviews, replies in
+threads, commits and events carry **New**, the Conversation tab says how many there are with a link to the
+first, and when the branch moved, the Files changed tab offers the changes since the head commit you last
+saw (`.../files/<then>..<now>`). Your own comments never count as new, and on a first visit nothing does.
+The time and head commit of each visit are kept in `localStorage`, for the 500 PRs opened most recently
+within 90 days.
+
+- The header: title, state, `base` from `head`, the author, and the list's badges (stack
+  position, auto-merge or merge-queue position, conflicts, unresolved count, cross-repo set,
+  Claude session buttons)
 - **Conversation**: the description, then everything that happened, in order: comments, reviews
   with the threads they started (diff excerpt, every reply, resolved and outdated ones marked and
   resolved ones folded), commits, force-pushes, review requests, label, title and base changes,
   draft state, closing and merging. Bodies are the HTML GitHub rendered from the Markdown, run
-  through DOMPurify once more before they reach the page
-- **Commits**: the PR's commits, by day
-- **Checks** and **Files changed** open on GitHub for now, as does a single commit's diff
+  through DOMPurify once more before they reach the page. **Unresolved** narrows it to what is still
+  open: the reviews with unresolved threads, just those threads, and Copilot's verdict when it counts
+  as unresolved, the same number as the header's badge; **Everything** brings the rest back. At the bottom, the merge box: the review
+  decision, the checks on the head commit counted by outcome (opening the Checks tab), whether the branch merges cleanly
+  (conflicts, out of date, blocked by the base branch's rules, still being worked out), and
+  auto-merge or the PR's place in the merge queue, with the actions that land it (see
+  [Managing the PR](#managing-the-pr))
+- **Commits**: the PR's commits, by day, each opening its own diff
+- **Files changed**: the diff, full width, with the changed files as a tree beside it. Typing in the
+  tree's filter narrows the tree and the diffs to the paths that contain every word typed. Each
+  file shows its path (both paths for a rename), whether it was added, deleted or renamed, its
+  added and removed lines and a link to the file on GitHub, and folds away under its header;
+  **Collapse all** and **Expand all** fold them all. **Unified** and **Split** switch the view, and
+  **Hide whitespace** leaves out changes to whitespace alone, as `git diff -w` does; both choices are
+  remembered. GitHub's API has no such option, so the page works it out from the hunks it already has:
+  each hunk's lines are compared again with whitespace ignored, a line whose change was only whitespace
+  shows as context as it is now, a thread on a line left out shows above the file's hunks, and a file
+  with nothing else changed says so. Code is syntax highlighted and changed words within a line are marked, in
+  the light or dark theme the system uses. A rename without changes, a mode change, and a binary or
+  empty file say so instead of showing hunks. A file with more than 400 changed lines waits for
+  **Load diff**. A diff of more than 2,000 changed lines in all draws each file's hunks only as it comes
+  within a couple of screens of the window, holding its place meanwhile, so a long PR opens at once. When GitHub leaves a file's patch out of its file list, or cuts it short, the file's
+  hunks come from the PR's raw diff instead; when GitHub will not send that either, the file links to
+  the diff on GitHub.
+  **Load context** reads the file at the diff's last commit, after which the lines between and around
+  the hunks unfold from each hunk's edge, or all at once with **Show the whole file**. Each review
+  thread sits under the line it was left on, on its side of the diff, with every reply; a thread on a
+  whole file sits above it, and the file's header counts them. Outdated threads, and threads on files
+  the PR no longer changes, are listed above the diff with the code they were left on.
+  The menu above the diff picks what it shows: all changes; the changes since the commit your last
+  review was on (`.../files/<reviewed>..<head>`); one commit (`.../files/<sha>`, or
+  `.../commits/<sha>` as the Commits tab links it, with its message and steps to the commits either
+  side); or a range of commits, from one to another (`.../files/<before>..<last>`, as GitHub writes
+  it). These use the same paths as GitHub. When the commit you reviewed is no longer in the branch's
+  history, as after a force-push, the diff says that it starts where the two histories meet. Review
+  threads show only on all changes, since their lines belong to that diff. The checks' annotations
+  show on every diff that ends at the head commit, which they were made on: under the line each one
+  ends on when the diff shows it, and above the file's hunks otherwise; the file's header counts them
+- **Checks**: the check runs and commit statuses on the head commit, as GitHub's merge box counts
+  them: failing first, then those still running, the successful and the skipped ones, each with
+  its state, how long it ran, the app that ran it, and whether the base branch requires it. A run
+  from GitHub Actions is named by its workflow and job and links to its log (**Logs**); any other
+  check links to its own page (**Details**). A failing check opens with its summary and its
+  annotations, each linking to its file and lines; the others fold them away. The tab counts the
+  checks, in red while one fails
+- **Fix with Claude** and **Review with Claude**, beside the tabs of an open PR, hand a prompt built
+  from the failing checks and the unresolved threads to a Claude session (see
+  [Fix and review with Claude](#fix-and-review-with-claude))
+- The side panel, which stays in view while the conversation scrolls: **Unresolved comments**, each
+  open thread by file and line with the start of its first comment, a click away from its place in
+  the conversation, with a tick that resolves it (and Copilot's verdict when it counts on its own); **Checks** on the head commit,
+  failing and running ones first, the rest folded when there are many; reviewers and where each one's
+  review stands; the issues the PR closes; the **Stack** the PR sits in (anyone's PRs below it down to
+  the base branch and on top of it, each opening here); and **Sessions**: every Claude session that
+  made or reviewed the PR, the most recent first
 
-The page refreshes on the list's schedule: on the fixed interval, or on returning to the tab for
-"on access". It is read-only; nothing on it writes to GitHub.
+The page refreshes on the list's schedule. In live mode it has a change check of its own, like the
+list's, which also notices a check finishing and GitHub working out mergeability; otherwise it
+refreshes on the fixed interval, or on returning to the tab for "on access".
+
+### Keyboard shortcuts
+
+`?`, or the `?` button beside **Previous** and **Next**, lists them. They do nothing while you type in a
+text box, or with Cmd, Ctrl or Alt held.
+
+| Key | Does |
+|---|---|
+| `[` / `]` | Previous and next PR in the list |
+| `j` / `k` | Next and previous file on **Files changed**, from where the page is scrolled to |
+| `n` / `p` | Next and previous unresolved thread, on **Conversation** or **Files changed** |
+| `c` | On **Files changed**, comment on the file being read (the one at the top of the window); on **Conversation**, go to the comment box at its foot |
+| `v` | Mark the file being read as viewed, or not; a file marked viewed folds, bringing the next one up |
+| `?` | List the shortcuts; `Escape` closes the list |
+
+## Reviewing
+
+Signed in through the GitHub App, the PR page reviews as github.com does, and what it posts shows
+as you. With a fine-grained token it stays read-only: the actions are hidden and the tab bar says
+**Read-only token**. If GitHub refuses a change (the app is not installed on the repository, or
+lacks a permission), the page hides the actions for that repository and says why.
+
+- **Comments on the diff.** The `+` beside a line of **All changes** opens a comment on it; drag
+  across line numbers first, or pick **Comment on lines from**, to comment on a range within one
+  hunk. **Comment on file** comments on the file as a whole. On the new side, **Suggest a change**
+  puts the selected lines in a `suggestion` block to edit. A comment goes into your pending review
+  (**Start a review**, then **Add review comment**), which nobody else sees until you submit it, and
+  which shows in the diff marked **Pending** and counts as unresolved nowhere, the list included.
+  **Add single comment** posts one at once instead; as
+  on GitHub, it is offered only while no review is pending. Comments are made on the diff at the
+  head commit the page shows, so a commit's or a range's diff takes none
+- **Review changes** (**Finish your review (N)** while comments are pending) opens the summary, with
+  **Comment**, **Approve** or **Request changes**. On your own PR only a comment is possible, and a
+  comment or a request for changes needs a summary or a pending comment. **Discard review** throws
+  the pending review away, after asking. The button shows on an open PR, and on a closed one while
+  your review of it is still pending
+- **Comment** at the foot of the Conversation tab comments on the PR itself
+- **Threads**, wherever they show: **Reply...** answers in the thread, into the pending review like a
+  new comment unless you choose **Add single comment**; **Resolve conversation** and **Unresolve
+  conversation** do what they say
+- **Your own comments** have **Edit** and **Delete** (after asking), and a review's summary has **Edit**
+- **Reactions** on the description, comments and reviews: click one to add yours or take it back,
+  or pick another from the `☺+` menu
+- **Viewed** beside each file marks it as viewed with GitHub's own per-user state, so it matches
+  github.com. Viewed files start folded, the toolbar counts them, and a file changed since you
+  viewed it says so
+- **Reviewers** in the sidebar: **Re-request** asks someone who reviewed for another review, and
+  **Dismiss** dismisses an approval or a request for changes, with the reason GitHub asks for
+- Every text box has **Preview**, which GitHub renders (`POST /markdown`), sanitised like any body
+
+Nothing posts by accident: a comment on the diff goes into the pending review unless you choose
+otherwise. Every unsent comment, reply and edit is kept in `localStorage` per PR, file and line as
+you type, so a refresh or a reload never loses it, and its box reopens where it was. **Cancel**
+drops it.
+
+## Managing the PR
+
+With the same sign-in, the PR page also does what GitHub's merge box, header and comment box do. Each
+action is offered only where GitHub says you may take it, and GitHub's branch protection and merge queue
+apply as they do on github.com; merging over the base branch's rules stays on github.com.
+
+- **Merging.** Once the branch merges cleanly, the merge box offers the repository's allowed methods, the
+  one you used last first, and **Merge pull request**, **Squash and merge** or **Rebase and merge**. Nothing
+  merges on one click: a confirmation shows the commit headline and message GitHub would write, to edit
+  first (a rebase takes none). The merge is made at the head commit the page shows, so GitHub refuses it if
+  the branch moved since
+- **Auto-merge.** While reviews or checks still stand in the way, **Enable auto-merge** sets the PR to merge
+  by the chosen method once they pass, with the same confirmation; **Disable auto-merge** takes it back
+- **Merge queue.** On a base branch with a merge queue, **Add to merge queue** adds a PR that is ready, and
+  **Merge when ready** one that is not yet, which joins once it is; the queue decides how it merges.
+  **Remove from queue** takes it out
+- **Update branch** brings the base branch's new commits in, by a merge commit or by rebasing, when GitHub
+  says the branch can be updated
+- **Ready for review** and **Convert to draft** move the PR in and out of draft
+- **Close pull request** and **Reopen pull request** sit beside **Comment**; with a comment typed, they post
+  it first (**Close with comment**)
+- **Edit** beside the title renames the PR, and **Edit** on the description changes it, kept as a draft
+  until it is saved like any comment
+- **Reviewers** in the side panel has **Edit**, a menu of the repository's assignable users (who are also
+  who can review), filtered by GitHub's search as you type; ticking one asks for their review and
+  unticking withdraws it, at once. The PR's author is never offered. A team asked for a review has
+  **Remove**, which withdraws the request
+- **Committing suggestions.** A comment with one `suggestion` block, on lines the head commit still has, in
+  a thread nobody resolved, has **Commit suggestion**, which commits it to the PR's branch with GitHub's
+  default message to edit, and resolves its thread. **Add suggestion to batch** gathers several instead;
+  the batch shows above the tabs, survives a reload, and **Commit suggestions** commits them all as one
+  commit. The commit is made with the Git Data API on top of the head commit the page shows, and the
+  branch only moves forward from it: if anyone pushed since, GitHub refuses and the branch is left as it
+  was. Suggestions on a PR from a fork are left to github.com
 
 ## Cross-repo grouping
 
@@ -161,7 +312,8 @@ saved token loads the list, the sign-in form stays hidden, so to move from a tok
 3. Under **Webhook**, untick **Active**
 4. Under **Repository permissions**, set **Pull requests** and **Contents** to **Read and
    write**, and **Checks**, **Commit statuses** and **Actions** to **Read-only**. The write
-   permissions are for the review and merge actions the dashboard is gaining; nothing writes yet
+   permissions are for reviewing and managing PRs (see [Reviewing](#reviewing) and
+   [Managing the PR](#managing-the-pr)); merging needs **Contents** write
 5. Under **Where can this GitHub App be installed?**, pick **Only on this account**, then
    **Create GitHub App**
 6. Under **Install App**, install it on the organization and choose the repositories to include
@@ -183,7 +335,10 @@ Without a client id the page offers only the token below.
 2. Set **Token name** (e.g. `pr-dashboard`) and **Expiration** (max 366 days)
 3. Under **Resource owner**, select yourself or the organization whose PRs you want to see
 4. Under **Repository access**, pick the repositories to include
-5. Under **Permissions > Repository permissions**, set **Pull requests** to **Read-only**
+5. Under **Permissions > Repository permissions**, set **Pull requests**, and for the checks
+   **Checks** and **Commit statuses**, to **Read-only**. Without **Contents** GitHub's GraphQL API
+   withholds the PR's commits, so the page reads them over REST instead (up to 250), and a single
+   commit's diff cannot be opened
 6. Click **Generate token**. A token scoped to an organization has to be approved by an
    org owner before it works
 7. Run `make serve` to open the dashboard, then paste the token
@@ -191,7 +346,8 @@ Without a client id the page offers only the token below.
 Tick **Remember across sessions** to keep the token in `localStorage`; otherwise it lives
 in `sessionStorage` and is gone when the tab closes. **Clear token** removes it. The token
 never leaves the browser except in requests to `api.github.com`. When you are signed in through
-the app as well, the app's token is used.
+the app as well, the app's token is used. With the token alone the dashboard is read-only, even
+if the token could write.
 
 ## Running
 
@@ -207,21 +363,24 @@ make dev            # the same server in the foreground, with Vite for hot reloa
 ```
 
 The server binds to `127.0.0.1` and serves the built app, `/sessions.json` and the sign-in routes
-under `/auth/`. A path without a
-file name gets the app's page, so a link into the app survives a reload; any other path that is
-not a file of the build is a 404. The page comes with a strict Content Security Policy: only the
-bundle's own scripts and styles run, it connects only to the server and `api.github.com`, and it
-shows images only from GitHub. Every library is bundled at build time; nothing loads from a CDN.
-Under `make dev` Vite serves the page instead, without that policy, since its hot reload runs
-inline scripts.
+under `/auth/`. A path without a file name, or ending in a range of commits (`<sha>..<sha>`), gets
+the app's page, so a link into the app survives a reload; any other path that is not a file of the
+build is a 404. The page comes with a strict Content Security Policy: only the bundle's own scripts
+and styles run, it connects only to the server and `api.github.com`, and it shows images only from
+GitHub. The one exception is the handful of fixed inline styles the diff view marks changed words
+with, which the policy allows by their hashes (listed in `shared/diffStyles.ts`, and pinned against
+the library by a test). Every library is bundled at build time; nothing loads from a CDN. The diff
+view and its syntax highlighter load as a separate bundle the first time a diff opens. Under
+`make dev` Vite serves the page instead, without that policy, since its hot reload runs inline
+scripts.
 
 The app needs the server: opening the build over `file://` does not work.
 
 ## Claude sessions
 
 `make serve` runs the server in [server/](server/), which serves the page and also answers
-`/sessions.json`: each PR URL mapped to the most recently active Claude session that made it,
-and to the one that reviewed it. It reads two places:
+`/sessions.json`: each PR URL mapped to every Claude session that made it, and every one that
+reviewed it, the most recently active first. It reads two places:
 
 - The Claude desktop app records, per Code session, the PRs that session created or pushed, in
   `~/Library/Application Support/Claude/claude-code-sessions`. A PR the session only mentioned
@@ -234,8 +393,42 @@ and to the one that reviewed it. It reads two places:
   `vscode://anthropic.claude-code/open?session=<id>`. Each transcript is re-read only when it
   changes.
 
-Your own PRs show the session that made them; the two review tabs show the session that
-reviewed them.
+Your own PRs show the latest session that made them; the two review tabs show the latest session
+that reviewed them. A PR's page lists them all.
+
+### Fix and review with Claude
+
+On an open PR's page, **Fix with Claude** and **Review with Claude** beside the tabs write a prompt
+for a Claude Code session and hand it over. Nothing is sent to GitHub, and no session is started
+without you: each step is a link you click.
+
+- **Fix with Claude** names the PR and its branches, then lists each failing check on the head
+  commit with its title, its summary, its failure and warning annotations (file, lines and
+  message), and the command that prints its log (`gh run view --job <id> --log-failed`) or the
+  link to its page; then each unresolved review thread with its file, lines, link and every
+  comment, and Copilot's verdict when it asks for changes without inline comments. It asks for the
+  checks to pass and the threads to be addressed, on the PR's branch.
+- **Review with Claude** asks for a review of the PR: where your last review left off, when you
+  reviewed an earlier commit; the failing checks by name; and the unresolved threads, to check
+  whether they were addressed.
+
+The prompt shows in full before it goes anywhere. **Copy prompt** copies it, and every link copies
+it as well. When the sign-in cannot read the checks (a token without **Checks** access), the prompt
+leaves them to the session, which reads them with `gh pr checks`.
+
+- **A new session**, in the desktop app (`claude://code/new?q=<prompt>&folder=<checkout>`) or in
+  VS Code (`vscode://anthropic.claude-code/open?prompt=<prompt>`), which opens with the prompt in its
+  box. The desktop session opens in your checkout of the PR's repository, the one your most recent
+  desktop session there worked in; without one the app asks for a folder.
+- **An existing session**: the three most recent that made the PR (for a fix) or reviewed it (for a
+  review), then the five most recent other desktop sessions in the PR's repository. The desktop app
+  opens a session from its link (`claude://claude.ai/epitaxy/<id>`) but ignores a prompt in it, so
+  **Copy & open** copies the prompt and opens the session for you to paste it into its box. A VS Code
+  session's **Send** opens it with the prompt in its box.
+- A prompt longer than 8,000 characters stays out of every link, to be pasted.
+
+The server finds a desktop session's repository from the `.git` directory the app records for it,
+whose `origin` remote names the GitHub repository; the folder above that directory is the checkout.
 
 The list is read on every refresh and only answered to a loopback Host (`localhost`,
 `127.0.0.1` or `[::1]`), with no CORS header, so other sites cannot read it. Served any other
@@ -255,10 +448,11 @@ heading.
 
 ## Notes
 
-Each refresh costs a search call plus one details call and one review call per PR (yours and
-the ones waiting for or reviewed by you), one
-lookup per colleague PR a stack of yours sits on, and one GraphQL query per 10 PRs for the
-unresolved counts. Only your own PRs are fetched, never a repository's whole open-PR list,
+Each refresh costs a search call per tab, one details call per PR of yours (stacks need its
+branches, reviewers and auto-merge), one lookup per colleague PR a stack of yours sits on, and one
+GraphQL query per 10 PRs (yours, and the ones waiting for or reviewed by you) for the unresolved
+counts, review state, draft state, head commit and your own reviews. A REST call per PR is what
+trips GitHub's secondary rate limit, so everything else comes in those batches. Only your own PRs are fetched, never a repository's whole open-PR list,
 so a busy repository costs no more than a quiet one. Once the search returns, the REST calls
 and the GraphQL queries run at once, each through its own small pool (12 and 3 requests in
 flight). A stack is followed down through at most 5 colleague PRs. At most 500 review threads are counted
@@ -271,9 +465,34 @@ holds and each one's last update, head commit, mergeability, review decision, dr
 merge-queue position; a new or closed PR can take a minute to show, since GitHub's search index
 lags behind. A check run finishing does not count as a change, as the dashboard shows no CI.
 
-Opening a PR costs one GraphQL query for its header, description, timeline and review threads, and
-one more per further 100 timeline events or threads (up to 1,000 of each). The Commits tab is one
-more query per 100 commits.
+Opening a PR costs one GraphQL query for its header, side panel, merge box, description, timeline and
+review threads, and one more per further 100 timeline events or threads (up to 1,000 of each), plus
+the head commit's checks for the side panel, shared with the Checks tab. The Commits tab is one more
+query per 100 commits; when GitHub withholds them, one REST read per 100 more, which the conversation
+shares. The Files changed tab is one REST read per 100
+changed files (GitHub lists up to 3,000), read again with the PR, plus the PR's raw diff once per
+head commit when some file's patch is missing or cut. A single commit's diff is one REST read per
+300 files and a range one comparison (GitHub lists up to 300 of its files); neither is read again
+once loaded. The menu above the diff reads the commit list as the Commits tab does, sharing it.
+**Load context** is one read of the file, once per file and commit. The Stack panel costs a REST
+read of the PR, one lookup per PR below it and one per level above it, at most 5 each way; with
+ETags these cost nothing once unchanged. In live mode an open PR adds its own change check, one more
+point every 15 seconds, so about 480 points an hour with the list's.
+
+The Checks tab reads the head commit's checks with one GraphQL query per 50 of them (up to 500),
+with each check's first 50 annotations, read again with the PR; the Files changed tab shares that read
+for its annotations whenever its diff ends at the head commit, and **Fix with Claude** and **Review
+with Claude** share it for their prompts.
+
+The Files changed tab reads which files you viewed with one more GraphQL query per 100 files, read
+again with the PR. A review action is one write (two for the first comment of a review, which opens
+the review first), after which the PR, or for a viewed mark the viewed state, is read again so the
+page shows what GitHub made of it. A preview is one
+`POST /markdown` per text previewed. Managing the PR works the same way: one write per action (closing
+or reopening with a comment is two), then the PR is read again. A merge's confirmation reads GitHub's
+commit message once per method. The reviewer menu reads the repository's users once per filter
+typed (after a pause), and each tick is one write. Committing suggestions reads each changed file and its
+directory's file modes once, then makes three writes (tree, commit, branch) and resolves each thread.
 
 ## Development
 
@@ -281,6 +500,7 @@ more query per 100 commits.
 make test           # codegen, lint, type check, tests and build, as CI runs them on every PR
 make build          # build the React app into web/dist when its sources changed
 make codegen        # regenerate the GraphQL types after changing a query
+make e2e            # the Playwright smoke test of the built app, in headless Chromium
 make format         # format and fix lint findings with Biome
 ```
 
@@ -297,8 +517,18 @@ exactly, and `.npmrc` keeps npm from installing any version less than two weeks 
 [the plan](docs/review-app-plan.md) for where it is going. `web/src/list/` is the list page and
 `web/src/detail/` the PR page; the list's data is loaded above both, so it survives opening a PR.
 `web/src/logic/` holds the dashboard's rules - stack building, cross-repo grouping, ticket
-parsing, the Copilot verdict, unresolved counts, review standing, filters and the list layout -
-as plain TypeScript without React or I/O, each pinned by unit tests.
+parsing, the Copilot verdict, unresolved counts, review standing, filters, the list layout, the
+checks and their annotations, and the diff's file tree, filter and raw-diff parsing - as plain TypeScript without React or I/O, each
+pinned by unit tests.
+
+`e2e/` holds the Playwright smoke test of the main flows in a real browser: the list, opening a PR,
+the Unresolved filter, the diff, a review from a line comment to an approval, the keyboard, hiding
+whitespace and drawing a long diff as it scrolls. It builds the app and serves it with the real server on
+port 6790 (`E2E_PORT` moves it), reading the fictional sessions in `server/fixtures/` (the server takes
+other session directories from `PR_DASHBOARD_DESKTOP_SESSIONS` and `PR_DASHBOARD_CLI_PROJECTS`). The
+sign-in and GitHub's API are answered inside the browser, from fictional data, and a test fails on any
+request it has no answer for, or on any Content Security Policy violation. It needs Playwright's
+Chromium once: `npx playwright install --only-shell chromium`. CI runs it as its own job.
 
 `web/src/github/` is the GitHub API layer the app loads through: Octokit with REST
 pagination, typed GraphQL documents whose types GraphQL Code Generator writes into
@@ -306,7 +536,10 @@ pagination, typed GraphQL documents whose types GraphQL Code Generator writes in
 and the loaders for the three tabs. Every GET that returned an ETag is asked for again with
 `If-None-Match`, so an unchanged resource comes back as a 304, which does not count against the
 rate limit, and each response's rate-limit headers are collected per bucket for the page to
-show. Its tests, and the component tests of both pages (Testing Library on jsdom), run against a GitHub API
+show. Once GitHub refuses a request for a limit, the client sends nothing more until it resets:
+an exhausted bucket holds only its own requests, a secondary limit holds all of them. A request
+the browser saw fail with no answer at all holds them for 30 seconds, since GitHub's answer to a
+request over its secondary limit sometimes lacks the CORS headers the browser needs to read it. Its tests, and the component tests of both pages (Testing Library on jsdom), run against a GitHub API
 mocked with MSW; nothing in them reaches GitHub.
 
 ## License

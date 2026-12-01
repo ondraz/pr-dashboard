@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -5,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { DIFF_INLINE_STYLES } from "../shared/diffStyles.ts";
 import type { SessionsPayload } from "../shared/sessions.ts";
 import { CONTENT_SECURITY_POLICY, createApp, createHttpServer, isAppRoute } from "./app.ts";
 import { AuthService } from "./auth.ts";
@@ -67,21 +69,36 @@ describe("createApp", () => {
         expect(res.headers.get("Cache-Control")).toBe("no-store");
         expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
         const body = (await res.json()) as SessionsPayload;
-        expect(Object.keys(body)).toEqual(["made", "reviewed"]);
-        expect(body.made["https://github.com/example-org/widgets/pull/1"]?.title).toBe("Add CSV export to widgets");
+        expect(Object.keys(body)).toEqual(["made", "reviewed", "repos"]);
+        expect(body.made["https://github.com/example-org/widgets/pull/1"]?.[0]?.title).toBe(
+            "Add CSV export to widgets",
+        );
     });
 
-    it.each(["/", "/index.html", "/acme/widgets/pull/12", "/acme/widgets/pull/12/files", "/acme/web.site/pull/3"])(
-        "serves the app with its CSP at %s",
-        async (path) => {
-            const res = await get(path);
-            expect(res.status).toBe(200);
-            expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
-            expect(res.headers.get("Cache-Control")).toBe("no-cache");
-            expect(res.headers.get("Content-Security-Policy")).toBe(CONTENT_SECURITY_POLICY);
-            expect(await res.text()).toMatch(/^<!doctype html>/i);
-        },
-    );
+    it.each([
+        "/",
+        "/index.html",
+        "/acme/widgets/pull/12",
+        "/acme/widgets/pull/12/files",
+        "/acme/widgets/pull/12/files/aaaaaaa..bbbbbbb",
+        "/acme/web.site/pull/3",
+    ])("serves the app with its CSP at %s", async (path) => {
+        const res = await get(path);
+        expect(res.status).toBe(200);
+        expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+        expect(res.headers.get("Cache-Control")).toBe("no-cache");
+        expect(res.headers.get("Content-Security-Policy")).toBe(CONTENT_SECURITY_POLICY);
+        expect(await res.text()).toMatch(/^<!doctype html>/i);
+    });
+
+    it("allows no inline style but the diff view's own, each by its hash", () => {
+        const styleSrc = CONTENT_SECURITY_POLICY.split("; ").find((directive) => directive.startsWith("style-src "));
+        const hashes = DIFF_INLINE_STYLES.map(
+            (style) => `'sha256-${createHash("sha256").update(style).digest("base64")}'`,
+        );
+        expect(styleSrc).toBe(`style-src 'self' 'unsafe-hashes' ${hashes.join(" ")}`);
+        expect(CONTENT_SECURITY_POLICY).not.toContain("unsafe-inline");
+    });
 
     it("serves the hashed bundle for good and other files revalidated", async () => {
         const bundle = await get("/assets/index-abc123.js");
@@ -151,8 +168,19 @@ describe("createApp", () => {
 
 describe("isAppRoute", () => {
     it("takes paths without a file name", () => {
-        expect(["/", "/acme/widgets/pull/1/commits/abc123", "/acme/next.js/pull/1"].every(isAppRoute)).toBe(true);
-        expect(["/favicon.ico", "/assets/x", "/robots.txt"].some(isAppRoute)).toBe(false);
+        expect(
+            [
+                "/",
+                "/acme/widgets/pull/1/commits/abc123",
+                "/acme/next.js/pull/1",
+                "/acme/widgets/pull/1/files/aaaaaaa..bbbbbbb",
+            ].every(isAppRoute),
+        ).toBe(true);
+        expect(
+            ["/favicon.ico", "/assets/x", "/robots.txt", "/a..b", "/acme/widgets/pull/1/files/aaaaaaa...bbbbbbb"].some(
+                isAppRoute,
+            ),
+        ).toBe(false);
     });
 });
 

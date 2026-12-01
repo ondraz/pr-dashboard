@@ -69,6 +69,46 @@ describe("buildStackIndex", () => {
         expect(index.get(2)?.stack).toBe(stack);
     });
 
+    it("steps over a PR closed in the middle, leaving it out", () => {
+        // 4 was closed but 5 still sits on its branch; 3 is a closed PR that once had 5's base too.
+        const index = buildStackIndex(
+            [
+                pull(1, "a", "main"),
+                pull(2, "b", "a"),
+                pull(4, "c", "b", { state: "closed" }),
+                pull(5, "d", "c"),
+                pull(6, "e", "d"),
+            ],
+            "acme/widgets",
+        );
+        expect(index.has(4)).toBe(false);
+        expect(index.get(5)?.stack?.ordered.map((node) => node.number)).toEqual([1, 2, 5, 6]);
+        expect(index.get(5)?.parent?.number).toBe(2);
+        expect(index.get(2)?.children.map((child) => child.number)).toEqual([5]);
+        expect(index.get(5)?.depth).toBe(3);
+    });
+
+    it("steps over closed PRs one under another, and lets an open PR win a branch a closed one had", () => {
+        const index = buildStackIndex(
+            [
+                pull(1, "a", "main"),
+                pull(2, "b", "a", { state: "closed" }),
+                pull(3, "c", "b", { state: "closed" }),
+                pull(7, "b", "a", { state: "closed" }),
+                pull(4, "d", "c"),
+            ],
+            "acme/widgets",
+        );
+        expect([...index.keys()].sort()).toEqual([1, 4]);
+        expect(index.get(4)?.stack?.ordered.map((node) => node.number)).toEqual([1, 4]);
+
+        const reopened = buildStackIndex(
+            [pull(9, "b", "a", { state: "closed" }), pull(10, "b", "a"), pull(11, "c", "b")],
+            "acme/widgets",
+        );
+        expect(reopened.get(11)?.parent?.number).toBe(10);
+    });
+
     it("orders siblings by number and gives both the same depth", () => {
         const index = buildStackIndex(
             [pull(1, "a", "main"), pull(5, "e", "a"), pull(4, "d", "a"), pull(6, "f", "d")],
