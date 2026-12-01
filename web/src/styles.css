@@ -3006,17 +3006,6 @@ kbd {
     }
 }
 
-/* The side panel stays in view while the conversation scrolls, as the file tree does beside the diff. */
-@media (min-width: 901px) {
-    .pr-sidebar {
-        position: sticky;
-        top: 12px;
-        max-height: calc(100vh - 24px);
-        overflow-y: auto;
-        overscroll-behavior: contain;
-    }
-}
-
 /* An open thread in the side panel: the tick that resolves it, then the jump to it. */
 .unresolved-list li.unresolved-row {
     display: flex;
@@ -3185,8 +3174,13 @@ a.primary-btn:hover,
     max-width: 1240px;
 }
 .detail-body {
-    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-columns: minmax(0, 1fr) var(--sidebar-width, 340px);
     gap: 48px;
+}
+@media (max-width: 900px) {
+    .detail-body {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 /* Header in the main column */
@@ -3390,26 +3384,63 @@ details.activity-row[open] > .commit-list {
     border-radius: 10px;
 }
 
-/* Sidebar */
+/* Sidebar: it scrolls with the page, and its left edge drags it wider or narrower. */
 .pr-sidebar {
-    font-size: 14px;
+    font-size: 13px;
 }
-@media (min-width: 901px) {
-    .pr-sidebar {
-        top: calc(var(--pr-topbar-height, 0px) + 12px);
-        max-height: calc(100vh - var(--pr-topbar-height, 0px) - 24px);
+.sidebar-column {
+    position: relative;
+    min-width: 0;
+}
+.sidebar-resizer {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -30px;
+    width: 12px;
+    height: auto;
+    margin: 0;
+    border: none;
+    background: none;
+    cursor: col-resize;
+    touch-action: none;
+}
+.sidebar-resizer::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 5px;
+    width: 2px;
+    border-radius: 1px;
+}
+.sidebar-resizer:hover::after,
+.sidebar-resizer:focus-visible::after,
+.is-resizing .sidebar-resizer::after {
+    background: var(--color-accent);
+}
+.sidebar-resizer:focus-visible {
+    outline: none;
+}
+body.is-resizing {
+    cursor: col-resize;
+    user-select: none;
+}
+@media (max-width: 900px) {
+    .sidebar-resizer {
+        display: none;
     }
 }
 .sidebar-section {
-    padding: 16px 0;
+    padding: 14px 0;
 }
 .sidebar-section h2 {
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 400;
-    margin-bottom: 12px;
+    margin-bottom: 10px;
 }
 .sidebar-section .muted {
-    font-size: 14px;
+    font-size: 13px;
 }
 .sidebar-list {
     gap: 10px;
@@ -3539,7 +3570,7 @@ details.activity-row[open] > .commit-list {
 }
 .pr-sidebar .merge-row {
     padding: 6px 0;
-    font-size: 14px;
+    font-size: 13px;
     align-items: center;
 }
 .pr-sidebar .merge-row + .merge-row {
@@ -3570,7 +3601,7 @@ details.activity-row[open] > .commit-list {
 }
 .pr-sidebar .sidebar-checks-more summary {
     list-style: none;
-    font-size: 14px;
+    font-size: 13px;
 }
 .pr-sidebar .sidebar-checks-more summary::-webkit-details-marker {
     display: none;

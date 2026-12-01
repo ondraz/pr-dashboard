@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useMatchRoute, useParams } from "@tanstack/react-router";
-import { type ReactNode, useLayoutEffect, useMemo, useState } from "react";
+import { type CSSProperties, type ReactNode, useLayoutEffect, useMemo, useState } from "react";
 import { useAuth } from "../app/AuthProvider.tsx";
 import { useDashboardState } from "../app/DashboardProvider.tsx";
 import { useBackToList } from "../app/listReturn.tsx";
@@ -18,6 +18,7 @@ import { PrSteps } from "./PrSteps.tsx";
 import { ReviewButton, ReviewPanel } from "./ReviewPanel.tsx";
 import { ShortcutsHelp } from "./ShortcutsHelp.tsx";
 import { Sidebar } from "./Sidebar.tsx";
+import { SidebarResizer, useSidebarWidth } from "./SidebarResizer.tsx";
 import { SuggestionBatch } from "./Suggestions.tsx";
 import { useLastOpened } from "./useLastOpened.ts";
 import { prQueryKey, usePullRequest, usePullRequestLiveCheck } from "./usePullRequest.ts";
@@ -109,6 +110,7 @@ export function PrPage() {
     const [agent, setAgent] = useState<AgentTask | null>(null);
     usePullRequestLiveCheck(route, data, isFetching);
     const topBar = useTopBarHeight();
+    const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
     const lastOpened = useLastOpened(route, data?.pr.headRefOid, query.dataUpdatedAt);
     const open = useMemo(() => (data ? { route, detail: data, lastOpened } : null), [route, data, lastOpened]);
     // The diff takes the whole width, as on GitHub.
@@ -159,12 +161,15 @@ export function PrPage() {
                         <Outlet />
                     </>
                 ) : (
-                    <div className="detail-body">
+                    <div className="detail-body" style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
                         <div className="detail-main">
                             <PrHeader />
                             <Outlet />
                         </div>
-                        <Sidebar />
+                        <div className="sidebar-column">
+                            <SidebarResizer width={sidebarWidth} onResize={setSidebarWidth} />
+                            <Sidebar />
+                        </div>
                     </div>
                 )}
             </>

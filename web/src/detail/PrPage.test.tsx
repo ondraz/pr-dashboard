@@ -441,6 +441,26 @@ describe("PR page", () => {
         await waitFor(() => expect(router.state.location.pathname).toBe("/acme/widgets/pull/11"));
     });
 
+    it("resizes the side panel from its edge, and remembers the width", async () => {
+        open("/acme/widgets/pull/12");
+        await heading();
+        const edge = screen.getByRole("separator", { name: "Side panel width" });
+        const body = document.querySelector(".detail-body") as HTMLElement;
+        expect(edge.getAttribute("aria-valuenow")).toBe("340");
+
+        fireEvent.keyDown(edge, { key: "ArrowLeft" });
+        fireEvent.keyDown(edge, { key: "ArrowLeft" });
+        expect(edge.getAttribute("aria-valuenow")).toBe("372");
+        expect(body.style.getPropertyValue("--sidebar-width")).toBe("372px");
+        expect(localStorage.getItem("sidebar_width")).toBe("372");
+
+        fireEvent.keyDown(edge, { key: "End" });
+        expect(edge.getAttribute("aria-valuenow")).toBe("220");
+        fireEvent.doubleClick(edge);
+        expect(edge.getAttribute("aria-valuenow")).toBe("340");
+        expect(localStorage.getItem("sidebar_width")).toBeNull();
+    });
+
     it("lists every Claude session behind the PR, the most recent first", async () => {
         open("/acme/widgets/pull/12");
         await heading();
