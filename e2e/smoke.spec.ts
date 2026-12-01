@@ -34,9 +34,10 @@ test("opens a PR from the list, reads it and reviews it", async ({ page }) => {
 
     await page.getByRole("button", { name: "Unresolved 1" }).click();
     await expect(page.getByText("Close, one question.")).toBeHidden();
-    await expect(page.getByText("Why 3?")).toBeVisible();
+    // In the conversation; the side panel's unresolved list quotes it too.
+    await expect(page.locator(".conversation").getByText("Why 3?")).toBeVisible();
 
-    await page.getByRole("link", { name: /Files changed/ }).click();
+    await page.getByRole("link", { name: /^Changes/ }).click();
     await expect(page).toHaveURL(`${PR_PATH}/files`);
     await expect(gears(page).getByText("const ratio = 3;")).toBeVisible();
 
