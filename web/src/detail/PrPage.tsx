@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useMatchRoute, useParams } from "@tanstack/react-router";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useLayoutEffect, useMemo, useState } from "react";
 import { useAuth } from "../app/AuthProvider.tsx";
 import { useDashboardState } from "../app/DashboardProvider.tsx";
 import { useBackToList } from "../app/listReturn.tsx";
@@ -58,6 +58,29 @@ function ViewTabs({ route, detail }: { route: PrRoute; detail: PullRequestDetail
     );
 }
 
+/**
+ * Publishes the sticky top bar's height as `--pr-topbar-height`, so what sticks or scrolls to the top
+ * of the page (a file's header, a jump to a file or thread, the tree and the sidebar) stays below it.
+ * The bar wraps onto two lines in a narrow window, so it is measured rather than assumed.
+ */
+function useTopBarHeight() {
+    // A callback ref: the bar is drawn anew once the PR has loaded, and the new one is the one to watch.
+    const [bar, setBar] = useState<HTMLDivElement | null>(null);
+    useLayoutEffect(() => {
+        if (!bar) return;
+        const root = document.documentElement;
+        const publish = () => root.style.setProperty("--pr-topbar-height", `${bar.offsetHeight}px`);
+        publish();
+        const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(publish);
+        observer?.observe(bar);
+        return () => {
+            observer?.disconnect();
+            root.style.removeProperty("--pr-topbar-height");
+        };
+    }, [bar]);
+    return setBar;
+}
+
 /** Why the page offers no review actions, when it does not. */
 function WriteNote({ route }: { route: PrRoute }) {
     const { reason } = useWriteAccess(route);
@@ -85,6 +108,7 @@ export function PrPage() {
     const [reviewing, setReviewing] = useState(false);
     const [agent, setAgent] = useState<AgentTask | null>(null);
     usePullRequestLiveCheck(route, data, isFetching);
+    const topBar = useTopBarHeight();
     const lastOpened = useLastOpened(route, data?.pr.headRefOid, query.dataUpdatedAt);
     const open = useMemo(() => (data ? { route, detail: data, lastOpened } : null), [route, data, lastOpened]);
     // The diff takes the whole width, as on GitHub.
@@ -152,7 +176,7 @@ export function PrPage() {
     const page = (
         <>
             <div className={`progress-bar${isFetching ? " active" : ""}`} aria-hidden="true" />
-            <div className="pr-topbar">
+            <div className="pr-topbar" ref={topBar}>
                 <div className="pr-topbar-left">
                     <BackButton />
                     <PrSteps url={githubPrUrl(route)} />

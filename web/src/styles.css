@@ -1949,8 +1949,8 @@ button.step-btn:hover {
 
 .file-tree {
     position: sticky;
-    top: 12px;
-    max-height: calc(100vh - 24px);
+    top: calc(var(--pr-topbar-height, 0px) + 12px);
+    max-height: calc(100vh - var(--pr-topbar-height, 0px) - 24px);
     overflow: auto;
     font-size: 13px;
 }
@@ -2018,7 +2018,8 @@ button.step-btn:hover {
 .file-diff {
     border: 1px solid var(--color-border);
     border-radius: 6px;
-    scroll-margin-top: 12px;
+    /* A jump to a file shows its header below the PR page's sticky bar. */
+    scroll-margin-top: calc(var(--pr-topbar-height, 0px) + 12px);
 }
 .file-header {
     display: flex;
@@ -2030,7 +2031,7 @@ button.step-btn:hover {
     border-radius: 6px 6px 0 0;
     font-size: 13px;
     position: sticky;
-    top: 0;
+    top: var(--pr-topbar-height, 0px);
     z-index: 2;
 }
 .file-diff.collapsed .file-header {
@@ -2855,11 +2856,11 @@ kbd {
 }
 
 .thread {
-    scroll-margin-top: 12px;
+    scroll-margin-top: calc(var(--pr-topbar-height, 0px) + 12px);
 }
 .file-diffs .thread {
-    /* below the file's sticky header */
-    scroll-margin-top: 48px;
+    /* below the page's sticky bar and the file's sticky header */
+    scroll-margin-top: calc(var(--pr-topbar-height, 0px) + 48px);
 }
 
 .files-whitespace {
@@ -3376,8 +3377,12 @@ details.activity-row[open] > .commit-list {
 /* Sidebar */
 .pr-sidebar {
     font-size: 14px;
-    position: sticky;
-    top: 64px;
+}
+@media (min-width: 901px) {
+    .pr-sidebar {
+        top: calc(var(--pr-topbar-height, 0px) + 12px);
+        max-height: calc(100vh - var(--pr-topbar-height, 0px) - 24px);
+    }
 }
 .sidebar-section {
     padding: 16px 0;
