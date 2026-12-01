@@ -13,6 +13,7 @@ import { shortCount } from "../logic/diff.ts";
 import { githubPrUrl, type PrRoute } from "../logic/prRoute.ts";
 import { timeAgo } from "../logic/time.ts";
 import { AgentButtons, AgentPanel, type AgentTask } from "./AgentPanel.tsx";
+import { HeaderSlotContext } from "./headerSlot.tsx";
 import { PrContext } from "./PrContext.tsx";
 import { PrHeader } from "./PrHeader.tsx";
 import { PrSteps } from "./PrSteps.tsx";
@@ -119,6 +120,8 @@ export function PrPage() {
     usePullRequestLiveCheck(route, data, isFetching);
     const topBar = useTopBarHeight();
     const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
+    const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+    const slot = useMemo(() => ({ slot: headerSlot, setSlot: setHeaderSlot }), [headerSlot]);
     const lastOpened = useLastOpened(route, data?.pr.headRefOid, query.dataUpdatedAt);
     const open = useMemo(() => (data ? { route, detail: data, lastOpened } : null), [route, data, lastOpened]);
     // The diff takes the whole width, as on GitHub.
@@ -234,5 +237,11 @@ export function PrPage() {
             <div className={`container detail-container${wide ? " wide" : ""}`}>{content}</div>
         </>
     );
-    return open ? <PrContext value={open}>{page}</PrContext> : page;
+    return open ? (
+        <PrContext value={open}>
+            <HeaderSlotContext value={slot}>{page}</HeaderSlotContext>
+        </PrContext>
+    ) : (
+        page
+    );
 }

@@ -33,6 +33,7 @@ import { targetDraftKey } from "./CommentComposer.tsx";
 import { CommitPicker } from "./CommitPicker.tsx";
 import { type DiffMode, FileDiff } from "./FileDiff.tsx";
 import { FileTree } from "./FileTree.tsx";
+import { InHeader } from "./headerSlot.tsx";
 import { useOpenPr } from "./PrContext.tsx";
 import { stepThread } from "./Thread.tsx";
 import { type DiffFiles, useColorScheme, useDiffFiles, useRawDiff } from "./useDiff.ts";
@@ -280,12 +281,14 @@ export function FilesTab() {
         const viewedCount = viewed ? files.filter((file) => viewed.get(file.path) === "VIEWED").length : null;
         content = (
             <>
-                <div className="files-toolbar">
+                <InHeader>
                     <span className="files-summary">
                         {files.length} {files.length === 1 ? "file" : "files"} changed{" "}
                         <span className="diffstat-add">+{additions}</span>{" "}
                         <span className="diffstat-del">−{deletions}</span>
                     </span>
+                </InHeader>
+                <div className="files-toolbar">
                     <div className="files-actions">
                         {viewedCount !== null && (
                             <span className="files-viewed">
@@ -392,9 +395,11 @@ export function FilesTab() {
             {spec.kind === "commit" && data?.commit && (
                 <CommitHeader route={route} sha={spec.sha} commit={data.commit} />
             )}
-            <div className="files-picker">
-                <CommitPicker spec={spec} />
-            </div>
+            <InHeader>
+                <span className="files-picker">
+                    <CommitPicker spec={spec} />
+                </span>
+            </InHeader>
             {content}
         </div>
     );

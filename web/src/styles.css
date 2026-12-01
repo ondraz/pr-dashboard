@@ -2118,6 +2118,7 @@ button.step-btn:hover {
 }
 
 .files-picker {
+    display: inline-block;
     margin-bottom: 12px;
 }
 .commit-picker {
@@ -3226,10 +3227,34 @@ a.primary-btn:hover,
     vertical-align: middle;
     margin-left: 6px;
 }
+/* One status line: who, when, branches and commits, the badges, then what the open tab adds. */
 .pr-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
     margin-top: 10px;
     font-size: 15px;
     color: var(--color-text-secondary);
+}
+.pr-meta .pr-subhead,
+.pr-meta-slot {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0;
+}
+.pr-meta .pr-subhead:empty,
+.pr-meta-slot:empty {
+    display: none;
+}
+.pr-meta-slot .files-summary {
+    font-size: 14px;
+    color: var(--color-text);
+}
+.pr-meta-slot .files-picker {
+    margin: 0;
 }
 .pr-meta .pr-summary {
     display: inline-flex;
@@ -3617,4 +3642,9 @@ body.is-resizing {
     font-size: 13px;
     font-weight: 500;
     color: var(--color-text-secondary);
+}
+
+/* The file count moved to the PR's status line; the toolbar keeps its actions to the right. */
+.files-toolbar {
+    justify-content: flex-end;
 }

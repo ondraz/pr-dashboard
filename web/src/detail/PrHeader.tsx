@@ -9,6 +9,7 @@ import { draftPrefix, TITLE_SLOT } from "../logic/drafts.ts";
 import type { AutoMerge } from "../logic/stacks.ts";
 import { timeAgo } from "../logic/time.ts";
 import { prUnresolvedSummary } from "../logic/unresolved.ts";
+import { HeaderSlotTarget } from "./headerSlot.tsx";
 import { usePrListContext } from "./listContext.ts";
 import { useOpenPr } from "./PrContext.tsx";
 import { usePullRequestStack } from "./usePullRequest.ts";
@@ -96,7 +97,7 @@ function Title() {
     );
 }
 
-/** Title, state, branches and the list's badges. */
+/** State, title, and one status line: who, when, branches, commits, the list's badges, and what the open tab adds. */
 export function PrHeader() {
     const { route, detail } = useOpenPr();
     const { pr, threads } = detail;
@@ -164,31 +165,32 @@ export function PrHeader() {
                         {commits}
                     </Link>
                 </span>
-            </div>
-            <div className="pr-subhead">
-                <MergeBadge autoMerge={autoMerge} mergeQueue={pr.mergeQueueEntry} />
-                {pr.state === "OPEN" && pr.mergeable === "CONFLICTING" && (
-                    <span className="conflict-badge" title={`Merge conflicts with ${pr.baseRefName}`}>
-                        <ConflictIcon />
-                        Conflicts
-                    </span>
-                )}
-                {unresolved && (
-                    <span className="unresolved-badge" title={unresolved.title}>
-                        <CommentIcon />
-                        {unresolved.count} unresolved
-                    </span>
-                )}
-                {feature && (
-                    <span
-                        className="feature-badge"
-                        title={`Part of a change spanning ${feature.repoCount} repositories`}
-                    >
-                        {feature.label} · {feature.repoCount} repos
-                    </span>
-                )}
-                <SessionBadge session={made[0]} sessionRole="made" />
-                <SessionBadge session={reviewed[0]} sessionRole="reviewed" />
+                <span className="pr-subhead">
+                    <MergeBadge autoMerge={autoMerge} mergeQueue={pr.mergeQueueEntry} />
+                    {pr.state === "OPEN" && pr.mergeable === "CONFLICTING" && (
+                        <span className="conflict-badge" title={`Merge conflicts with ${pr.baseRefName}`}>
+                            <ConflictIcon />
+                            Conflicts
+                        </span>
+                    )}
+                    {unresolved && (
+                        <span className="unresolved-badge" title={unresolved.title}>
+                            <CommentIcon />
+                            {unresolved.count} unresolved
+                        </span>
+                    )}
+                    {feature && (
+                        <span
+                            className="feature-badge"
+                            title={`Part of a change spanning ${feature.repoCount} repositories`}
+                        >
+                            {feature.label} · {feature.repoCount} repos
+                        </span>
+                    )}
+                    <SessionBadge session={made[0]} sessionRole="made" />
+                    <SessionBadge session={reviewed[0]} sessionRole="reviewed" />
+                </span>
+                <HeaderSlotTarget />
             </div>
         </div>
     );

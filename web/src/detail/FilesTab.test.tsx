@@ -236,6 +236,10 @@ describe("Files changed", () => {
         expect(document.querySelector(".detail-container")?.classList.contains("wide")).toBe(true);
 
         expect(document.querySelector(".files-summary")?.textContent).toBe("5 files changed +453 −2");
+        // On the PR's status line, beside who opened it and the branches, rather than a line of its own.
+        const status = document.querySelector(".pr-meta") as HTMLElement;
+        expect(status.querySelector(".files-summary")).not.toBeNull();
+        expect(status.querySelector(".commit-picker")).not.toBeNull();
         const tree = screen.getByRole("navigation", { name: "Changed files" });
         // Each file carries what happened to it, as GitHub's icons do.
         expect(
