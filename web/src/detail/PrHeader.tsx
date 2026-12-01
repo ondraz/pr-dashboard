@@ -79,20 +79,19 @@ function Title() {
     }
     return (
         <div className="pr-title-row">
-            <h1 className="pr-heading">
-                {pr.title}
-                {editable && (
-                    <button
-                        type="button"
-                        className="icon-btn title-edit-btn"
-                        aria-label="Edit title"
-                        title="Edit title"
-                        onClick={() => setText(pr.title)}
-                    >
-                        <PencilIcon />
-                    </button>
-                )}
-            </h1>
+            <h1 className="pr-heading">{pr.title}</h1>
+            {/* Beside the heading, not in it, so a screen reader reads the title alone. */}
+            {editable && (
+                <button
+                    type="button"
+                    className="icon-btn title-edit-btn"
+                    aria-label="Edit title"
+                    title="Edit title"
+                    onClick={() => setText(pr.title)}
+                >
+                    <PencilIcon />
+                </button>
+            )}
         </div>
     );
 }

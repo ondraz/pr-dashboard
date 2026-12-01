@@ -34,19 +34,12 @@ const file = (path: string, extra: Partial<ChangedFile> = {}): ChangedFile => ({
 });
 
 describe("shortCount", () => {
-    it("keeps counts under a thousand whole, and shortens the rest to thousands", () => {
-        expect([0, 27, 999, 1000, 1049, 1050, 3140, 9960, 12_400, 105_000].map(shortCount)).toEqual([
-            "0",
-            "27",
-            "999",
-            "1K",
-            "1K",
-            "1.1K",
-            "3.1K",
-            "10K",
-            "12K",
-            "105K",
-        ]);
+    it("keeps counts under a thousand whole, and shortens the rest to thousands or millions", () => {
+        expect(
+            [0, 27, 999, 1000, 1049, 1050, 3140, 9960, 12_400, 105_000, 999_499, 999_500, 1_240_000, 15_400_000].map(
+                shortCount,
+            ),
+        ).toEqual(["0", "27", "999", "1K", "1K", "1.1K", "3.1K", "10K", "12K", "105K", "999K", "1M", "1.2M", "15M"]);
     });
 });
 

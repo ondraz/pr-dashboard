@@ -457,6 +457,9 @@ describe("PR page", () => {
 
         fireEvent.keyDown(edge, { key: "End" });
         expect(edge.getAttribute("aria-valuenow")).toBe("220");
+        // No more than half the window: jsdom's is 1024 wide.
+        fireEvent.keyDown(edge, { key: "Home" });
+        expect(edge.getAttribute("aria-valuenow")).toBe("512");
         fireEvent.doubleClick(edge);
         expect(edge.getAttribute("aria-valuenow")).toBe("340");
         expect(localStorage.getItem("sidebar_width")).toBeNull();

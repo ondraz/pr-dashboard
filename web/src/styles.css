@@ -3168,7 +3168,8 @@ a.primary-btn:hover,
     max-width: 1240px;
 }
 .detail-body {
-    grid-template-columns: minmax(0, 1fr) var(--sidebar-width, 340px);
+    /* Never more than half the window, even when a wider window left it wider. */
+    grid-template-columns: minmax(0, 1fr) min(var(--sidebar-width, 340px), 50vw);
     gap: 48px;
 }
 @media (max-width: 900px) {
@@ -3215,8 +3216,12 @@ a.primary-btn:hover,
 .pr-ref:hover {
     color: var(--color-link);
 }
+/* The heading runs inline so the pencil beside it follows its last word, as if it were in it. */
 .pr-title-row {
-    align-items: flex-start;
+    display: block;
+}
+.pr-title-row .pr-heading {
+    display: inline;
 }
 .pr-heading {
     font-size: 28px;

@@ -1,4 +1,4 @@
-import { type PointerEvent as ReactPointerEvent, useCallback, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { readStored, writeStored } from "../app/storage.ts";
 
 const KEY = "sidebar_width";
@@ -7,18 +7,20 @@ const MIN = 220;
 const MAX = 720;
 const STEP = 16;
 
-const clamp = (width: number) => Math.round(Math.min(MAX, Math.max(MIN, width)));
+/** At most half the window, so the description keeps the other half however wide the panel was left. */
+const maxWidth = () => Math.max(MIN, Math.min(MAX, Math.floor(window.innerWidth / 2)));
+const clamp = (width: number) => Math.round(Math.min(maxWidth(), Math.max(MIN, width)));
 
-/** The side panel's width in pixels, remembered in this browser. */
-export function useSidebarWidth(): [number, (width: number) => void] {
+/** The side panel's width in pixels, remembered in this browser; `save` false keeps it for now only. */
+export function useSidebarWidth(): [number, (width: number, save?: boolean) => void] {
     const [width, setWidth] = useState(() => {
         const stored = Number(readStored(KEY));
         return Number.isFinite(stored) && stored > 0 ? clamp(stored) : SIDEBAR_DEFAULT;
     });
-    const update = useCallback((next: number) => {
+    const update = useCallback((next: number, save = true) => {
         const value = clamp(next);
         setWidth(value);
-        writeStored(KEY, value === SIDEBAR_DEFAULT ? null : String(value));
+        if (save) writeStored(KEY, value === SIDEBAR_DEFAULT ? null : String(value));
     }, []);
     return [width, update];
 }
@@ -27,21 +29,39 @@ export function useSidebarWidth(): [number, (width: number) => void] {
  * The edge to drag the side panel wider or narrower by. Arrow keys move it too, and a double click
  * puts it back. The panel sits on the right, so dragging left widens it.
  */
-export function SidebarResizer({ width, onResize }: { width: number; onResize: (width: number) => void }) {
+export function SidebarResizer({
+    width,
+    onResize,
+}: {
+    width: number;
+    onResize: (width: number, save?: boolean) => void;
+}) {
+    // A drag still going when the page goes (a step to the next PR) is ended with it.
+    const ending = useRef<(() => void) | null>(null);
+    useEffect(() => () => ending.current?.(), []);
+
     const start = (event: ReactPointerEvent<HTMLHRElement>) => {
         if (event.button !== 0) return;
         event.preventDefault();
         const handle = event.currentTarget;
         const from = event.clientX;
+        let last = width;
         handle.setPointerCapture(event.pointerId);
         document.body.classList.add("is-resizing");
-        const move = (moved: PointerEvent) => onResize(width + from - moved.clientX);
+        // The width follows the pointer and is saved once, where the drag ends.
+        const move = (moved: PointerEvent) => {
+            last = width + from - moved.clientX;
+            onResize(last, false);
+        };
         const end = () => {
             handle.removeEventListener("pointermove", move);
             handle.removeEventListener("pointerup", end);
             handle.removeEventListener("pointercancel", end);
             document.body.classList.remove("is-resizing");
+            ending.current = null;
+            onResize(last);
         };
+        ending.current = end;
         handle.addEventListener("pointermove", move);
         handle.addEventListener("pointerup", end);
         handle.addEventListener("pointercancel", end);
@@ -52,7 +72,7 @@ export function SidebarResizer({ width, onResize }: { width: number; onResize: (
             aria-orientation="vertical"
             aria-label="Side panel width"
             aria-valuemin={MIN}
-            aria-valuemax={MAX}
+            aria-valuemax={maxWidth()}
             aria-valuenow={width}
             title="Drag to resize the side panel; double-click to reset"
             tabIndex={0}
@@ -61,7 +81,7 @@ export function SidebarResizer({ width, onResize }: { width: number; onResize: (
             onKeyDown={(event) => {
                 if (event.key === "ArrowLeft") onResize(width + STEP);
                 else if (event.key === "ArrowRight") onResize(width - STEP);
-                else if (event.key === "Home") onResize(MAX);
+                else if (event.key === "Home") onResize(maxWidth());
                 else if (event.key === "End") onResize(MIN);
                 else return;
                 event.preventDefault();

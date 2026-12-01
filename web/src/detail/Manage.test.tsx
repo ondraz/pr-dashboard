@@ -343,7 +343,11 @@ describe("the PR's state", () => {
 describe("editing the PR", () => {
     it("renames it, keeping the new title as a draft until it is saved", async () => {
         open();
-        fireEvent.click(await screen.findByRole("button", { name: "Edit title" }));
+        const edit = await screen.findByRole("button", { name: "Edit title" });
+        // The button sits beside the heading, so the heading's name is the title alone.
+        expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Turn the gears");
+        expect(screen.getByRole("heading", { level: 1 }).contains(edit)).toBe(false);
+        fireEvent.click(edit);
         const form = screen.getByRole("form", { name: "Edit title" });
         const title = within(form).getByRole("textbox", { name: "Title" }) as HTMLInputElement;
         expect(title.value).toBe("Turn the gears");

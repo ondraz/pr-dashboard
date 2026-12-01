@@ -2,7 +2,7 @@ import { validate } from "@octokit/graphql-schema";
 import { graphql as mockGraphql } from "msw/graphql";
 import { HttpResponse } from "msw/http";
 import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createGitHubClient } from "./client.ts";
 import { batchQuery, fetchOutstandingWork, pullDetailOf } from "./outstanding.ts";
 import { outstanding, pullDetailFields, pullJson, thread } from "./testFixtures.ts";
@@ -158,6 +158,35 @@ describe("fetchOutstandingWork", () => {
         const detail = (await fetchOutstandingWork(client, pr, { details: true })).get("acme/widgets#1")?.detail;
         expect(detail).toMatchObject({ number: 1, draft: true, head: { label: "acme:tip" }, base: { ref: "main" } });
         expect(asked).toEqual([false, true]);
+    });
+
+    it("leaves out only the PRs of a batch that fails, and fails only when every batch does", async () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const prs = Array.from({ length: 12 }, (_, i) => ({ repoFullName: "acme/widgets", number: i + 1 }));
+        let failFirst = true;
+        let failAll = false;
+        server.use(
+            github.query("OutstandingWorkBatch", ({ variables }) => {
+                if (failAll || (failFirst && variables.number0 === 1)) {
+                    return HttpResponse.json({ errors: [{ message: "Bad gateway" }] }, { status: 502 });
+                }
+                const data: Record<string, unknown> = {};
+                for (let n = 0; `number${n}` in variables; n++) data[`pr${n}`] = { pullRequest: outstanding([]) };
+                return HttpResponse.json({ data });
+            }),
+        );
+        const client = createGitHubClient({ token: "t" });
+        const done: number[] = [];
+
+        const work = await fetchOutstandingWork(client, prs, { onProgress: (count) => done.push(count) });
+        expect([...work.keys()]).toEqual(["acme/widgets#11", "acme/widgets#12"]);
+        expect(done.at(-1)).toBe(12);
+        expect(warn).toHaveBeenCalledWith("Failed to read a batch of PRs:", expect.anything());
+
+        failFirst = false;
+        failAll = true;
+        await expect(fetchOutstandingWork(client, prs)).rejects.toThrow();
+        warn.mockRestore();
     });
 
     it("stops paging after 500 threads", async () => {

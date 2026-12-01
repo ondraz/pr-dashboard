@@ -15,7 +15,7 @@ function specLabel(spec: DiffSpec, since: DiffSpec | null): string {
     return `Changes ${short(spec.from)}..${short(spec.to)}`;
 }
 
-/** Picks which changes the Files changed tab shows: all of them, one commit, a range, or since your last review. */
+/** Picks which changes the Changes tab shows: all of them, one commit, a range, or since your last review. */
 export function CommitPicker({ spec }: { spec: DiffSpec }) {
     const { route, detail } = useOpenPr();
     const { pr } = detail;

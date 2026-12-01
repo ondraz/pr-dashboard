@@ -6,10 +6,10 @@ export interface Shortcut {
 
 export const PR_SHORTCUTS: readonly Shortcut[] = [
     { keys: ["[", "]"], does: "Previous and next pull request in the list" },
-    { keys: ["j", "k"], does: "Next and previous file (Files changed)" },
+    { keys: ["j", "k"], does: "Next and previous file (Changes)" },
     { keys: ["n", "p"], does: "Next and previous unresolved thread" },
-    { keys: ["c"], does: "Comment on the current file (Files changed), or on the pull request" },
-    { keys: ["v"], does: "Mark the current file viewed, or not (Files changed)" },
+    { keys: ["c"], does: "Comment on the current file (Changes), or on the pull request" },
+    { keys: ["v"], does: "Mark the current file viewed, or not (Changes)" },
     { keys: ["?"], does: "Show these shortcuts" },
 ];
 

@@ -226,7 +226,7 @@ describe("keyboard shortcuts", () => {
         await screen.findByRole("textbox", { name: "Add a comment" });
         press("?");
         const list = screen.getByRole("region", { name: "Keyboard shortcuts" });
-        expect(within(list).getByText("Mark the current file viewed, or not (Files changed)")).toBeTruthy();
+        expect(within(list).getByText("Mark the current file viewed, or not (Changes)")).toBeTruthy();
         press("Escape");
         expect(screen.queryByRole("region", { name: "Keyboard shortcuts" })).toBeNull();
     });
