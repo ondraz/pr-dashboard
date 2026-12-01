@@ -1,14 +1,29 @@
 import { graphql } from "./gql/index.ts";
 
+// Sent once per search, the other two left out: GitHub resolves a query's searches one after
+// another, and all three in one query ran past its 10-second limit. Only the viewer's own PRs show
+// conflicts, so only that search asks for mergeability, which GitHub may work out on the spot.
 export const changeProbeQuery = graphql(`
-    query ChangeProbe($mine: String!, $requested: String!, $reviewed: String!) {
-        mine: search(type: ISSUE, query: $mine, first: 100) {
+    query ChangeProbe(
+        $mine: String!
+        $requested: String!
+        $reviewed: String!
+        $withMine: Boolean!
+        $withRequested: Boolean!
+        $withReviewed: Boolean!
+    ) {
+        mine: search(type: ISSUE, query: $mine, first: 100) @include(if: $withMine) {
+            ...ChangeProbeHits
+            nodes {
+                ... on PullRequest {
+                    mergeable
+                }
+            }
+        }
+        requested: search(type: ISSUE, query: $requested, first: 100) @include(if: $withRequested) {
             ...ChangeProbeHits
         }
-        requested: search(type: ISSUE, query: $requested, first: 100) {
-            ...ChangeProbeHits
-        }
-        reviewed: search(type: ISSUE, query: $reviewed, first: 100) {
+        reviewed: search(type: ISSUE, query: $reviewed, first: 100) @include(if: $withReviewed) {
             ...ChangeProbeHits
         }
     }
@@ -20,8 +35,6 @@ export const changeProbeQuery = graphql(`
                 id
                 updatedAt
                 headRefOid
-                mergeable
-                reviewDecision
                 isDraft
                 mergeQueueEntry {
                     position

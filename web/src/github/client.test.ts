@@ -3,7 +3,7 @@ import { HttpResponse, http } from "msw/http";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createGitHubClient, GraphqlError, graphql, mutate, WriteRefused, writeError } from "./client.ts";
-import { RateLimitError, RateLimits } from "./rateLimits.ts";
+import { RateLimitError, RateLimits, TimedOutError } from "./rateLimits.ts";
 import { addCommentMutation } from "./review.ts";
 
 const server = setupServer();
@@ -202,6 +202,30 @@ describe("createGitHubClient", () => {
         expect((first as Error).message).toMatch(/did not answer/);
         expect(await client.request("GET /user").catch((e: unknown) => e)).toBeInstanceOf(RateLimitError);
         expect(sent).toBe(1);
+    });
+
+    it("holds nothing back after GitHub gave up on a slow request", async () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        let sent = 0;
+        server.use(
+            http.post("https://api.github.com/graphql", () => {
+                sent++;
+                // GitHub stops a query at 10 seconds and answers without CORS headers.
+                vi.setSystemTime(Date.now() + 10_000);
+                return HttpResponse.error();
+            }),
+        );
+        const client = createGitHubClient({ token: "t" });
+        try {
+            const first = await graphql(client, "{ viewer { login } }", {}).catch((e: unknown) => e);
+            expect(first).toBeInstanceOf(TimedOutError);
+            expect(await graphql(client, "{ viewer { login } }", {}).catch((e: unknown) => e)).toBeInstanceOf(
+                TimedOutError,
+            );
+            expect(sent).toBe(2);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it("leaves other errors alone", async () => {

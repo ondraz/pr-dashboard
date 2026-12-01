@@ -4,12 +4,14 @@ import { paginateRest } from "@octokit/plugin-paginate-rest";
 import type { OctokitResponse } from "@octokit/types";
 import { EtagCache } from "./etagCache.ts";
 import {
+    GITHUB_TIMEOUT_MS,
     graphqlRateLimitError,
     type RateLimitError,
     RateLimits,
     RequestPause,
     rateLimitError,
     readRateLimit,
+    TimedOutError,
     unansweredError,
 } from "./rateLimits.ts";
 
@@ -83,6 +85,7 @@ export function createGitHubClient({
         const cached = conditional ? cache.get(key) : undefined;
         // Inner hooks (token auth) are bound to this same options object, so the header has to go on it.
         if (cached) options.headers["if-none-match"] = cached.etag;
+        const sentAt = Date.now();
         try {
             const response = source
                 ? await withSource(source, () => request(options), options.headers)
@@ -96,6 +99,7 @@ export function createGitHubClient({
             return response;
         } catch (error) {
             if (isUnanswered(error)) {
+                if (Date.now() - sentAt >= GITHUB_TIMEOUT_MS) throw new TimedOutError();
                 const unanswered = unansweredError();
                 pause.hold(unanswered);
                 throw unanswered;

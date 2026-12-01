@@ -157,7 +157,6 @@ describe("ChangeFingerprint", () => {
         updatedAt,
         headRefOid: "sha",
         mergeable,
-        reviewDecision: null,
         isDraft: false,
         mergeQueueEntry: null,
     });

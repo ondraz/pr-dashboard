@@ -275,22 +275,25 @@ export type ChangeProbeQueryVariables = Exact<{
   mine: string;
   requested: string;
   reviewed: string;
+  withMine: boolean;
+  withRequested: boolean;
+  withReviewed: boolean;
 }>;
 
 
-export type ChangeProbeQuery = { mine: { issueCount: number, nodes: Array<
-      | { id: string, updatedAt: string, headRefOid: string, mergeable: MergeableState, reviewDecision: PullRequestReviewDecision | null, isDraft: boolean, mergeQueueEntry: { position: number } | null }
+export type ChangeProbeQuery = { mine?: { issueCount: number, nodes: Array<
+      | { mergeable: MergeableState, id: string, updatedAt: string, headRefOid: string, isDraft: boolean, mergeQueueEntry: { position: number } | null }
       | Record<PropertyKey, never>
-     | null> | null }, requested: { issueCount: number, nodes: Array<
-      | { id: string, updatedAt: string, headRefOid: string, mergeable: MergeableState, reviewDecision: PullRequestReviewDecision | null, isDraft: boolean, mergeQueueEntry: { position: number } | null }
+     | null> | null }, requested?: { issueCount: number, nodes: Array<
+      | { id: string, updatedAt: string, headRefOid: string, isDraft: boolean, mergeQueueEntry: { position: number } | null }
       | Record<PropertyKey, never>
-     | null> | null }, reviewed: { issueCount: number, nodes: Array<
-      | { id: string, updatedAt: string, headRefOid: string, mergeable: MergeableState, reviewDecision: PullRequestReviewDecision | null, isDraft: boolean, mergeQueueEntry: { position: number } | null }
+     | null> | null }, reviewed?: { issueCount: number, nodes: Array<
+      | { id: string, updatedAt: string, headRefOid: string, isDraft: boolean, mergeQueueEntry: { position: number } | null }
       | Record<PropertyKey, never>
      | null> | null } };
 
 export type ChangeProbeHitsFragment = { issueCount: number, nodes: Array<
-    | { id: string, updatedAt: string, headRefOid: string, mergeable: MergeableState, reviewDecision: PullRequestReviewDecision | null, isDraft: boolean, mergeQueueEntry: { position: number } | null }
+    | { id: string, updatedAt: string, headRefOid: string, isDraft: boolean, mergeQueueEntry: { position: number } | null }
     | Record<PropertyKey, never>
    | null> | null };
 
@@ -1381,8 +1384,6 @@ export const ChangeProbeHitsFragmentDoc = new TypedDocumentString(`
       id
       updatedAt
       headRefOid
-      mergeable
-      reviewDecision
       isDraft
       mergeQueueEntry {
         position
@@ -2058,14 +2059,19 @@ export const CommitChecksDocument = new TypedDocumentString(`
 }
     `) as unknown as TypedDocumentString<CommitChecksQuery, CommitChecksQueryVariables>;
 export const ChangeProbeDocument = new TypedDocumentString(`
-    query ChangeProbe($mine: String!, $requested: String!, $reviewed: String!) {
-  mine: search(type: ISSUE, query: $mine, first: 100) {
+    query ChangeProbe($mine: String!, $requested: String!, $reviewed: String!, $withMine: Boolean!, $withRequested: Boolean!, $withReviewed: Boolean!) {
+  mine: search(type: ISSUE, query: $mine, first: 100) @include(if: $withMine) {
+    ...ChangeProbeHits
+    nodes {
+      ... on PullRequest {
+        mergeable
+      }
+    }
+  }
+  requested: search(type: ISSUE, query: $requested, first: 100) @include(if: $withRequested) {
     ...ChangeProbeHits
   }
-  requested: search(type: ISSUE, query: $requested, first: 100) {
-    ...ChangeProbeHits
-  }
-  reviewed: search(type: ISSUE, query: $reviewed, first: 100) {
+  reviewed: search(type: ISSUE, query: $reviewed, first: 100) @include(if: $withReviewed) {
     ...ChangeProbeHits
   }
 }
@@ -2076,8 +2082,6 @@ export const ChangeProbeDocument = new TypedDocumentString(`
       id
       updatedAt
       headRefOid
-      mergeable
-      reviewDecision
       isDraft
       mergeQueueEntry {
         position

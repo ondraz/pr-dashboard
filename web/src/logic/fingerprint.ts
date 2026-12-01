@@ -6,8 +6,8 @@ export interface ProbeNode {
     id?: string;
     updatedAt?: string;
     headRefOid?: string;
+    /** Read for the viewer's own PRs only, the one tab that shows conflicts. */
     mergeable?: string;
-    reviewDecision?: string | null;
     isDraft?: boolean;
     mergeQueueEntry?: { position: number } | null;
 }
@@ -23,7 +23,7 @@ const SEARCHES: readonly SearchName[] = ["mine", "requested", "reviewed"];
 
 /**
  * Everything a refresh would show differently: which PRs each tab holds, and per PR its last update
- * (comments, reviews, pushes), head, mergeability, review decision, draft state and merge-queue
+ * (comments, reviews and their dismissal, pushes), head, mergeability, draft state and merge-queue
  * position. Two reads are equal exactly when nothing on the list changed.
  */
 export class ChangeFingerprint {
@@ -45,7 +45,6 @@ export class ChangeFingerprint {
                             node.updatedAt,
                             node.headRefOid,
                             this.#knownMergeable.get(node.id) ?? "UNKNOWN",
-                            node.reviewDecision,
                             node.isDraft,
                             node.mergeQueueEntry ? node.mergeQueueEntry.position : null,
                         ];

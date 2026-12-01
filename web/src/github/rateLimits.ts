@@ -163,6 +163,22 @@ export class RequestPause {
 // either way, waiting a little before the next request is right.
 const UNANSWERED_PAUSE_MS = 30_000;
 
+/**
+ * GitHub stops a request after 10 seconds and answers without CORS headers, so a slow query fails in
+ * the browser just like a refused one. A refusal comes back at once, though; one that took this
+ * long was GitHub giving up on the query.
+ */
+export const GITHUB_TIMEOUT_MS = 9_000;
+
+/** A request GitHub gave up on as too slow: no reason to hold the others back. */
+export class TimedOutError extends Error {
+    override name = "TimedOutError";
+
+    constructor() {
+        super("GitHub gave up on a request after 10 seconds; it asked for too much at once");
+    }
+}
+
 /** The pause for a request the browser saw fail without any response from GitHub. */
 export function unansweredError(now: number = Date.now()): RateLimitError {
     const resetAt = now + UNANSWERED_PAUSE_MS;

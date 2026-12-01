@@ -420,17 +420,17 @@ describe("ListPage", () => {
         };
         server.events.on("request:start", countSearches);
         server.use(
-            github.query("ChangeProbe", () => {
-                probes++;
-                // The baseline read with the first load sees one PR; every check after it sees two.
-                const count = probes === 1 ? 1 : 2;
-                return HttpResponse.json({
-                    data: {
-                        mine: { issueCount: count, nodes: [] },
-                        requested: { issueCount: 0, nodes: [] },
-                        reviewed: { issueCount: 0, nodes: [] },
-                    },
-                });
+            // Each read asks for one search per request, all three at once, as GitHub's time limit needs.
+            github.query("ChangeProbe", ({ variables }) => {
+                const data: Record<string, unknown> = {};
+                if (variables.withMine) {
+                    probes++;
+                    // The baseline read with the first load sees one PR; every check after it sees two.
+                    data.mine = { issueCount: probes === 1 ? 1 : 2, nodes: [] };
+                }
+                if (variables.withRequested) data.requested = { issueCount: 0, nodes: [] };
+                if (variables.withReviewed) data.reviewed = { issueCount: 0, nodes: [] };
+                return HttpResponse.json({ data });
             }),
         );
         renderPage();
