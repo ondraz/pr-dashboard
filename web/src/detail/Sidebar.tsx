@@ -6,7 +6,7 @@ import { useWriteAccess } from "../app/writeAccess.tsx";
 import { loadAssignableUsers, type PickOption, removeReviewRequest } from "../github/manage.ts";
 import type { ReviewThread } from "../github/pullRequest.ts";
 import { dismissReview, requestReview, setThreadResolved } from "../github/review.ts";
-import { PrDraftIcon, PrOpenIcon, SparkIcon } from "../list/icons.tsx";
+import { SparkIcon } from "../list/icons.tsx";
 import { External } from "../list/PrRows.tsx";
 import { CHECK_GROUP, type CheckEntry, groupChecks } from "../logic/checks.ts";
 import { commentExcerpt, conversationAnchor, openThreads, threadLines } from "../logic/conversation.ts";
@@ -17,6 +17,7 @@ import type { StackNode } from "../logic/stacks.ts";
 import { timeAgo } from "../logic/time.ts";
 import { prUnresolvedSummary } from "../logic/unresolved.ts";
 import { usePrListContext } from "./listContext.ts";
+import { MergeBox } from "./MergeBox.tsx";
 import { Picker } from "./Picker.tsx";
 import { useOpenPr } from "./PrContext.tsx";
 import { usePullRequestChecks, usePullRequestStack } from "./usePullRequest.ts";
@@ -144,6 +145,9 @@ function UnresolvedThread({ thread, onReveal }: { thread: ReviewThread; onReveal
     );
 }
 
+const resolvedText = (count: number) =>
+    count ? `${count} resolved ${count === 1 ? "comment" : "comments"}` : "No review comments";
+
 /** Every thread still open and Copilot's standing verdict, each a click away from where it sits. */
 function UnresolvedComments() {
     const { route, detail } = useOpenPr();
@@ -172,7 +176,7 @@ function UnresolvedComments() {
                     ))}
                 </ul>
             ) : (
-                <None text="Nothing is unresolved" />
+                <None text={resolvedText(threads.filter((thread) => thread.isResolved).length)} />
             )}
         </Section>
     );
@@ -193,8 +197,8 @@ function CheckItem({ check }: { check: CheckEntry }) {
     );
 }
 
-// Past this many, the checks that need nothing from anyone fold away under their count.
-const SHOWN_CHECKS = 8;
+// The first few checks show, failing and running ones first; the rest open under Show more.
+const SHOWN_CHECKS = 5;
 
 /** The head commit's checks, failing and running ones first, each with where it stands. */
 function Checks() {
@@ -220,25 +224,30 @@ function Checks() {
     else if (!data.checks.length) body = <None text={`No checks ran on ${pr.headRefOid.slice(0, 7)}`} />;
     else {
         const groups = groupChecks(data.checks);
-        const fold = data.checks.length > SHOWN_CHECKS;
-        const loud = groups.filter(({ group }) => !fold || group === "failing" || group === "pending");
-        const quiet = fold ? groups.filter(({ group }) => group === "successful" || group === "skipped") : [];
-        const quietCount = quiet.reduce((sum, { checks }) => sum + checks.length, 0);
+        const ordered = groups.flatMap(({ checks }) => checks);
+        // Every failing or running check shows, however many; quiet ones fill up to the first few.
+        const loud = groups
+            .filter(({ group }) => group === "failing" || group === "pending")
+            .reduce((sum, { checks }) => sum + checks.length, 0);
+        const shown = ordered.slice(0, Math.max(SHOWN_CHECKS, loud));
+        const more = ordered.slice(shown.length);
         body = (
             <>
-                <p className="muted sidebar-check-counts">
+                <p className="sr-only sidebar-check-counts">
                     {groups.map(({ group, checks }) => `${checks.length} ${group}`).join(", ")}
                 </p>
                 <ul className="sidebar-list sidebar-checks">
-                    {loud.flatMap(({ checks }) => checks.map((check) => <CheckItem key={check.id} check={check} />))}
+                    {shown.map((check) => (
+                        <CheckItem key={check.id} check={check} />
+                    ))}
                 </ul>
-                {quietCount > 0 && (
+                {more.length > 0 && (
                     <details className="sidebar-checks-more">
-                        <summary>{quiet.map(({ group, checks }) => `${checks.length} ${group}`).join(", ")}</summary>
+                        <summary>Show {more.length} more</summary>
                         <ul className="sidebar-list sidebar-checks">
-                            {quiet.flatMap(({ checks }) =>
-                                checks.map((check) => <CheckItem key={check.id} check={check} />),
-                            )}
+                            {more.map((check) => (
+                                <CheckItem key={check.id} check={check} />
+                            ))}
                         </ul>
                     </details>
                 )}
@@ -374,6 +383,10 @@ function Reviewers() {
                         const state = REVIEWER_STATE[reviewer.state];
                         return (
                             <li key={reviewer.name} className="reviewer">
+                                <span
+                                    className={`review-dot ${state.className}${reviewer.state === "REQUESTED" ? " requested" : ""}`}
+                                    aria-hidden="true"
+                                />
                                 <span className="who">
                                     {reviewer.avatarUrl && (
                                         <img
@@ -403,9 +416,10 @@ function LinkedIssues() {
     const { pr } = useOpenPr().detail;
     const repo = pr.url.split("/").slice(3, 5).join("/");
     const issues = (pr.closingIssuesReferences?.nodes ?? []).filter((issue) => !!issue);
+    if (!issues.length) return null;
     return (
         <Section title="Linked issues">
-            {issues.length ? (
+            {
                 <ul className="sidebar-list">
                     {issues.map((issue) => (
                         <li key={issue.url}>
@@ -417,33 +431,28 @@ function LinkedIssues() {
                         </li>
                     ))}
                 </ul>
-            ) : (
-                <None text="None that this PR closes" />
-            )}
+            }
         </Section>
     );
 }
 
-function StackMember({ node, current }: { node: StackNode; current: boolean }) {
+function StackMember({ node, current, position }: { node: StackNode; current: boolean; position: number }) {
     const route = prRouteOf(node.html_url);
-    const label = (
-        <>
-            <span className="stack-member-number">#{node.number}</span> {node.title}
-        </>
-    );
+    const hint = `#${node.number}${node.author ? ` by ${node.author}` : ""}${node.draft ? " (draft)" : ""}`;
     return (
-        <li className={`stack-member${current ? " current" : ""}`} aria-current={current ? "page" : undefined}>
-            <span className={`pr-status ${node.draft ? "draft" : "open"}`}>
-                {node.draft ? <PrDraftIcon /> : <PrOpenIcon />}
-            </span>
+        <li
+            className={`stack-member${current ? " current" : ""}${node.draft ? " draft" : ""}`}
+            aria-current={current ? "page" : undefined}
+            title={`${hint}: ${node.title}`}
+        >
+            <span className="stack-member-position">{position}</span>
             {current || !route ? (
-                <span className="stack-member-title">{label}</span>
+                <span className="stack-member-title">{node.title}</span>
             ) : (
                 <Link className="stack-member-title" to="/$owner/$repo/pull/$number" params={route}>
-                    {label}
+                    {node.title}
                 </Link>
             )}
-            {node.author && <span className="stack-member-author">{node.author}</span>}
         </li>
     );
 }
@@ -461,18 +470,18 @@ function Stack() {
     if (!data?.length) return null;
     const stack = data[0]?.stack;
     return (
-        <Section title={`Stack of ${data.length}`}>
-            {stack?.name && (
-                <p className={`stack-name${stack.name.declared ? "" : " stack-name-derived"}`}>{stack.name.text}</p>
-            )}
-            {/* Tip first, so the PR on the base branch sits at the bottom, as in the list. */}
+        <Section title="Stack">
+            {stack?.name?.declared && <p className="stack-name">{stack.name.text}</p>}
+            {/* Bottom first, numbered in the order they land. */}
             <ol className="stack-members">
-                {data
-                    .slice()
-                    .reverse()
-                    .map((node) => (
-                        <StackMember key={node.number} node={node} current={node.number === detail.pr.number} />
-                    ))}
+                {data.map((node, index) => (
+                    <StackMember
+                        key={node.number}
+                        node={node}
+                        position={index + 1}
+                        current={node.number === detail.pr.number}
+                    />
+                ))}
             </ol>
             {stack?.rootBaseRef && <p className="stack-onto">onto {stack.rootBaseRef}</p>}
         </Section>
@@ -523,12 +532,13 @@ function Sessions() {
 export function Sidebar() {
     return (
         <aside className="pr-sidebar">
-            <UnresolvedComments />
-            <Checks />
-            <Reviewers />
-            <LinkedIssues />
             <Stack />
+            <UnresolvedComments />
+            <Reviewers />
+            <Checks />
             <Sessions />
+            <LinkedIssues />
+            <MergeBox />
         </aside>
     );
 }

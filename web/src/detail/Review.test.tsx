@@ -220,7 +220,7 @@ describe("reviewing", () => {
         expect(within(section).queryByRole("button", { name: "Comment on file" })).toBeNull();
         expect(section.querySelector(".diff-add-widget")).toBeNull();
 
-        fireEvent.click(screen.getByRole("link", { name: "Conversation" }));
+        fireEvent.click(screen.getByRole("link", { name: "Summary" }));
         await screen.findByRole("region", { name: "Merge status" });
         expect(screen.queryByRole("form", { name: "Add a comment" })).toBeNull();
     });

@@ -362,7 +362,7 @@ describe("editing the PR", () => {
 
     it("edits the description", async () => {
         open();
-        const description = (await screen.findByText("Turns them.")).closest(".timeline-card") as HTMLElement;
+        const description = (await screen.findByText("Turns them.")).closest(".pr-description") as HTMLElement;
         fireEvent.click(within(description).getByRole("button", { name: "Edit" }));
         const form = within(description).getByRole("form", { name: "Edit comment" });
         const box = within(form).getByRole("textbox") as HTMLTextAreaElement;

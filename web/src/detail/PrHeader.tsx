@@ -1,11 +1,13 @@
+import { Link } from "@tanstack/react-router";
 import { useDraft } from "../app/drafts.ts";
 import { useWriteAccess } from "../app/writeAccess.tsx";
 import { editPullRequest } from "../github/manage.ts";
-import { CommentIcon, ConflictIcon, MergeIcon, PrDraftIcon, PrOpenIcon } from "../list/icons.tsx";
-import { External, GitHubLink, MergeBadge, SessionBadge } from "../list/PrRows.tsx";
+import { CommentIcon, ConflictIcon, MergeIcon, PencilIcon, PrDraftIcon, PrOpenIcon } from "../list/icons.tsx";
+import { External, MergeBadge, SessionBadge } from "../list/PrRows.tsx";
 import { unresolvedBadge } from "../logic/badges.ts";
 import { draftPrefix, TITLE_SLOT } from "../logic/drafts.ts";
 import type { AutoMerge } from "../logic/stacks.ts";
+import { timeAgo } from "../logic/time.ts";
 import { prUnresolvedSummary } from "../logic/unresolved.ts";
 import { usePrListContext } from "./listContext.ts";
 import { useOpenPr } from "./PrContext.tsx";
@@ -77,14 +79,19 @@ function Title() {
     return (
         <div className="pr-title-row">
             <h1 className="pr-heading">
-                {pr.title} <span className="pr-heading-number">#{pr.number}</span>
-                <GitHubLink htmlUrl={pr.url} number={pr.number} />
+                {pr.title}
+                {editable && (
+                    <button
+                        type="button"
+                        className="icon-btn title-edit-btn"
+                        aria-label="Edit title"
+                        title="Edit title"
+                        onClick={() => setText(pr.title)}
+                    >
+                        <PencilIcon />
+                    </button>
+                )}
             </h1>
-            {editable && (
-                <button type="button" className="step-btn" aria-label="Edit title" onClick={() => setText(pr.title)}>
-                    Edit
-                </button>
-            )}
         </div>
     );
 }
@@ -115,9 +122,11 @@ export function PrHeader() {
 
     return (
         <div className="pr-header">
-            <Title />
-            <div className="pr-subhead">
+            <div className="pr-state-row">
                 <StatePill state={pr.state} draft={pr.isDraft} />
+                <External className="pr-ref" href={pr.url} title="Open on GitHub">
+                    {route.repo} #{pr.number}
+                </External>
                 {position?.stack && (
                     <span
                         className="stack-pos"
@@ -126,11 +135,37 @@ export function PrHeader() {
                         {position.depth}/{position.stack.maxDepth}
                     </span>
                 )}
+            </div>
+            <Title />
+            <div className="pr-meta">
                 <span className="pr-summary">
-                    <External href={pr.author?.url ?? `https://github.com/${author}`}>{author}</External>
-                    {pr.state === "MERGED" ? ` merged ${commits} into ` : ` wants to merge ${commits} into `}
-                    <code className="branch">{pr.baseRefName}</code> from <code className="branch">{head}</code>
+                    <External className="who" href={pr.author?.url ?? `https://github.com/${author}`}>
+                        {pr.author?.avatarUrl && (
+                            <img className="avatar" src={pr.author.avatarUrl} alt="" width={20} height={20} />
+                        )}
+                        {author}
+                    </External>
+                    <time className="when" dateTime={pr.createdAt} title={new Date(pr.createdAt).toLocaleString()}>
+                        {timeAgo(pr.createdAt)}
+                    </time>
+                    <span className="meta-dot" aria-hidden="true">
+                        ·
+                    </span>
+                    <span className="pr-branches" title={`${head} into ${pr.baseRefName}`}>
+                        <code className="branch">{head}</code>
+                        <span aria-hidden="true">→</span>
+                        <span className="sr-only">{pr.state === "MERGED" ? "merged into" : "into"}</span>
+                        <code className="branch">{pr.baseRefName}</code>
+                    </span>
+                    <span className="meta-dot" aria-hidden="true">
+                        ·
+                    </span>
+                    <Link className="pr-commits-link" to="/$owner/$repo/pull/$number/commits" params={route}>
+                        {commits}
+                    </Link>
                 </span>
+            </div>
+            <div className="pr-subhead">
                 <MergeBadge autoMerge={autoMerge} mergeQueue={pr.mergeQueueEntry} />
                 {pr.state === "OPEN" && pr.mergeable === "CONFLICTING" && (
                     <span className="conflict-badge" title={`Merge conflicts with ${pr.baseRefName}`}>

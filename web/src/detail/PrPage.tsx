@@ -7,9 +7,8 @@ import { useBackToList } from "../app/listReturn.tsx";
 import { SignIn } from "../app/SignIn.tsx";
 import { useWriteAccess } from "../app/writeAccess.tsx";
 import type { PullRequestDetail } from "../github/pullRequest.ts";
-import { ArrowLeftIcon, RepoIcon } from "../list/icons.tsx";
+import { ArrowLeftIcon, GitHubIcon } from "../list/icons.tsx";
 import { External } from "../list/PrRows.tsx";
-import { checkGroup } from "../logic/mergeBox.ts";
 import { githubPrUrl, type PrRoute } from "../logic/prRoute.ts";
 import { timeAgo } from "../logic/time.ts";
 import { AgentButtons, AgentPanel, type AgentTask } from "./AgentPanel.tsx";
@@ -41,42 +40,21 @@ function BackButton() {
     );
 }
 
-function Tabs({ route, detail, actions }: { route: PrRoute; detail: PullRequestDetail; actions: ReactNode }) {
-    const { pr } = detail;
-    const tab = { className: "tab-btn", activeProps: { "aria-current": "page" as const } };
+/**
+ * Summary (the description, the activity and the sidebar) and Changes (the diff). Commits and checks
+ * are a click away from the summary, under its commit count and its checks.
+ */
+function ViewTabs({ route, detail }: { route: PrRoute; detail: PullRequestDetail }) {
+    const tab = { className: "view-tab", activeProps: { "aria-current": "page" as const } };
     return (
-        <nav className="tab-bar pr-tabs" aria-label="Pull request">
+        <nav className="view-tabs" aria-label="Pull request">
             <Link {...tab} to="/$owner/$repo/pull/$number" params={route} activeOptions={{ exact: true }}>
-                Conversation
-            </Link>
-            <Link {...tab} to="/$owner/$repo/pull/$number/commits" params={route}>
-                Commits <span className="tab-count">{pr.commits.totalCount}</span>
-            </Link>
-            <Link {...tab} to="/$owner/$repo/pull/$number/checks" params={route}>
-                Checks <ChecksCount detail={detail} />
+                Summary
             </Link>
             <Link {...tab} to="/$owner/$repo/pull/$number/files" params={route}>
-                Files changed <span className="tab-count">{pr.changedFiles}</span>
+                Changes <span className="view-tab-count">{detail.pr.changedFiles}</span>
             </Link>
-            {actions && <div className="pr-tab-actions">{actions}</div>}
         </nav>
-    );
-}
-
-/** How many checks ran on the head commit, marked when any of them failed or is still running. */
-function ChecksCount({ detail }: { detail: PullRequestDetail }) {
-    const rollup = detail.pr.headCommit.nodes?.[0]?.commit.statusCheckRollup;
-    if (!rollup) return null;
-    const counts = [
-        ...(rollup.contexts.checkRunCountsByState ?? []),
-        ...(rollup.contexts.statusContextCountsByState ?? []),
-    ];
-    const total = counts.reduce((sum, { count }) => sum + count, 0);
-    const group = checkGroup(rollup.state);
-    return (
-        <span className={`tab-count${group === "failing" ? " failing" : group === "pending" ? " pending" : ""}`}>
-            {total}
-        </span>
     );
 }
 
@@ -142,86 +120,82 @@ export function PrPage() {
             </div>
         );
     } else {
-        // A review started on a PR since closed can still be finished or discarded.
-        const reviewable = open.detail.pr.state === "OPEN" || !!open.detail.pr.pendingReview?.nodes?.length;
         content = (
-            <PrContext value={open}>
+            <>
                 {error && <div className="error">Refresh failed: {error.message}</div>}
-                <PrHeader />
                 <WriteNote route={route} />
-                <Tabs
-                    route={route}
-                    detail={open.detail}
-                    actions={
-                        <>
-                            {open.detail.pr.state === "OPEN" && <AgentButtons open={agent} onOpen={setAgent} />}
-                            {canWrite && reviewable ? (
-                                <ReviewButton open={reviewing} onToggle={() => setReviewing(!reviewing)} />
-                            ) : reason?.kind === "token" ? (
-                                <span
-                                    className="muted read-only-note"
-                                    title="Sign in with the GitHub App to review here"
-                                >
-                                    Read-only token
-                                </span>
-                            ) : null}
-                        </>
-                    }
-                />
                 {agent && open.detail.pr.state === "OPEN" && (
                     <AgentPanel key={agent} task={agent} onClose={() => setAgent(null)} />
                 )}
                 {reviewing && canWrite && <ReviewPanel onDone={() => setReviewing(false)} />}
                 <SuggestionBatch />
                 {wide ? (
-                    <Outlet />
+                    <>
+                        <PrHeader />
+                        <Outlet />
+                    </>
                 ) : (
                     <div className="detail-body">
                         <div className="detail-main">
+                            <PrHeader />
                             <Outlet />
                         </div>
                         <Sidebar />
                     </div>
                 )}
-            </PrContext>
+            </>
         );
     }
+    // A review started on a PR since closed can still be finished or discarded.
+    const reviewable = !!open && (open.detail.pr.state === "OPEN" || !!open.detail.pr.pendingReview?.nodes?.length);
 
-    return (
+    const page = (
         <>
             <div className={`progress-bar${isFetching ? " active" : ""}`} aria-hidden="true" />
-            <div className="header">
-                <div className="detail-nav">
+            <div className="pr-topbar">
+                <div className="pr-topbar-left">
                     <BackButton />
                     <PrSteps url={githubPrUrl(route)} />
-                    <ShortcutsHelp />
-                    <span className="detail-repo">
-                        <RepoIcon />
-                        <External href={`https://github.com/${owner}/${repo}`}>
-                            {owner}/{repo}
-                        </External>
-                    </span>
+                    {open && <ViewTabs route={route} detail={open.detail} />}
                 </div>
-                <div className="header-right">
-                    <span className={`last-updated${isFetching ? " refreshing" : ""}`}>
-                        {isFetching
-                            ? "Refreshing…"
-                            : query.dataUpdatedAt
-                              ? `Updated ${timeAgo(query.dataUpdatedAt)}`
-                              : ""}
+                <div className="pr-topbar-right">
+                    {open?.detail.pr.state === "OPEN" && <AgentButtons open={agent} onOpen={setAgent} />}
+                    {open && canWrite && reviewable ? (
+                        <ReviewButton open={reviewing} onToggle={() => setReviewing(!reviewing)} />
+                    ) : open && reason?.kind === "token" ? (
+                        <span className="muted read-only-note" title="Sign in with the GitHub App to review here">
+                            Read-only token
+                        </span>
+                    ) : null}
+                    <span className="topbar-tools">
+                        <External className="icon-btn" href={githubPrUrl(route)} title="Open on GitHub">
+                            <GitHubIcon />
+                            <span className="sr-only">
+                                Open {owner}/{repo}#{number} on GitHub
+                            </span>
+                        </External>
+                        <ShortcutsHelp />
+                        <button
+                            type="button"
+                            className={`refresh-btn${isFetching ? " is-refreshing" : ""}`}
+                            disabled={isFetching || !auth.credentials}
+                            title={
+                                isFetching
+                                    ? "Refreshing…"
+                                    : query.dataUpdatedAt
+                                      ? `Updated ${timeAgo(query.dataUpdatedAt)}`
+                                      : undefined
+                            }
+                            onClick={refresh}
+                        >
+                            <span className="btn-spinner" />
+                            <span>Refresh</span>
+                        </button>
                     </span>
-                    <button
-                        type="button"
-                        className={`refresh-btn${isFetching ? " is-refreshing" : ""}`}
-                        disabled={isFetching || !auth.credentials}
-                        onClick={refresh}
-                    >
-                        <span className="btn-spinner" />
-                        <span>Refresh</span>
-                    </button>
                 </div>
             </div>
             <div className={`container detail-container${wide ? " wide" : ""}`}>{content}</div>
         </>
     );
+    return open ? <PrContext value={open}>{page}</PrContext> : page;
 }

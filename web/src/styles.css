@@ -3070,3 +3070,493 @@ a.primary-btn:hover,
     font-weight: 600;
     color: var(--color-session-accent);
 }
+
+/* PR page, laid out after Codex's pull request view: a slim bar with Summary and Changes, the
+   description and activity in one column, and a quiet sidebar. */
+.pr-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 8px 16px;
+    background: var(--color-bg);
+    border-bottom: 1px solid var(--color-border);
+}
+.pr-topbar-left,
+.pr-topbar-right,
+.topbar-tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.pr-topbar-right {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+.pr-topbar .back-btn,
+.pr-topbar .step-btn,
+.pr-topbar .refresh-btn,
+.pr-topbar .agent-btn,
+.pr-topbar .review-btn {
+    border-radius: 999px;
+}
+.pr-topbar .back-btn {
+    font-weight: 500;
+    border-color: transparent;
+}
+.pr-topbar .back-btn:hover {
+    background: var(--color-bg-secondary);
+}
+
+.view-tabs {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+}
+.view-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 14px;
+    color: var(--color-text-secondary);
+    text-decoration: none;
+}
+.view-tab:hover {
+    color: var(--color-text);
+}
+.view-tab[aria-current="page"] {
+    background: var(--color-bg-secondary);
+    color: var(--color-text);
+    font-weight: 500;
+}
+.view-tab-count {
+    font-size: 12px;
+    color: var(--color-text-secondary);
+}
+
+.icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: none;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+}
+.icon-btn:hover {
+    background: var(--color-bg-secondary);
+    color: var(--color-text);
+}
+.icon-btn svg {
+    width: 16px;
+    height: 16px;
+}
+
+.detail-container {
+    max-width: 1240px;
+}
+.detail-body {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 48px;
+}
+
+/* Header in the main column */
+.pr-header {
+    margin-bottom: 20px;
+}
+.pr-state-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    font-size: 15px;
+}
+.state-pill {
+    padding: 3px 12px;
+    font-size: 15px;
+}
+.state-pill.open {
+    background: var(--color-review-approved-bg);
+    color: var(--color-open);
+}
+.state-pill.draft {
+    background: var(--color-bg-secondary);
+    color: var(--color-draft);
+}
+.state-pill.merged {
+    background: var(--color-bg-secondary);
+    color: var(--color-merged);
+}
+.state-pill.closed {
+    background: var(--color-unresolved-bg);
+    color: var(--color-closed);
+}
+.pr-ref {
+    color: var(--color-text-secondary);
+    text-decoration: none;
+}
+.pr-ref:hover {
+    color: var(--color-link);
+}
+.pr-title-row {
+    align-items: flex-start;
+}
+.pr-heading {
+    font-size: 28px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+}
+.title-edit-btn {
+    vertical-align: middle;
+    margin-left: 6px;
+}
+.pr-meta {
+    margin-top: 10px;
+    font-size: 15px;
+    color: var(--color-text-secondary);
+}
+.pr-meta .pr-summary {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.pr-meta .who {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--color-text);
+    font-weight: 500;
+    text-decoration: none;
+}
+.pr-meta .avatar {
+    border-radius: 50%;
+}
+.pr-branches {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+.pr-meta code.branch {
+    font-size: 14px;
+    color: var(--color-text-secondary);
+    background: none;
+    padding: 0;
+    font-family: inherit;
+}
+.pr-commits-link {
+    color: var(--color-text-secondary);
+    text-decoration: none;
+}
+.pr-commits-link:hover {
+    color: var(--color-link);
+}
+.pr-header .pr-subhead:empty {
+    display: none;
+}
+
+/* Description and activity */
+.pr-description {
+    font-size: 15px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--color-border);
+}
+.pr-description .markdown-body {
+    font-size: 15px;
+    line-height: 1.7;
+}
+.activity {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 12px;
+}
+.activity-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+}
+.activity-head h2 {
+    font-size: 20px;
+    font-weight: 500;
+}
+.activity-head .segmented .step-btn {
+    border-radius: 999px;
+    border-color: transparent;
+    color: var(--color-text-secondary);
+}
+.activity-head .segmented .step-btn[aria-pressed="true"] {
+    background: var(--color-bg-secondary);
+    color: var(--color-text);
+}
+.activity-row {
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    padding: 8px 16px;
+    font-size: 15px;
+    gap: 8px;
+}
+.activity-row > svg,
+.activity-row > summary > svg {
+    color: var(--color-text-secondary);
+}
+details.activity-row {
+    border-radius: 18px;
+    padding: 0;
+}
+details.activity-row > summary {
+    padding: 8px 16px;
+    cursor: pointer;
+    list-style: none;
+}
+details.activity-row > summary::-webkit-details-marker {
+    display: none;
+}
+details.activity-row[open] > .commit-list {
+    padding: 0 16px 10px 40px;
+}
+.activity-what {
+    color: var(--color-text);
+}
+.activity .when {
+    color: var(--color-text-secondary);
+    font-size: 13px;
+}
+.activity .timeline-card {
+    border-radius: 18px;
+}
+.activity .timeline-card-header {
+    background: none;
+    border-bottom: none;
+    padding: 12px 16px 0;
+    font-size: 15px;
+}
+.activity .timeline-card-body {
+    padding: 8px 16px 12px 16px;
+}
+/* A review is one card: who and what, the review's text, then its threads. */
+.activity .timeline-review {
+    border: 1px solid var(--color-border);
+    border-radius: 18px;
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-left: 0;
+}
+.activity .timeline-review > .timeline-event {
+    font-size: 15px;
+}
+.activity .timeline-review > .timeline-card {
+    border: none;
+    border-radius: 0;
+    margin: 0;
+}
+.activity .timeline-review > .timeline-card > .timeline-card-body {
+    padding: 0;
+}
+.activity .timeline-review > .thread {
+    margin: 0;
+    border-radius: 10px;
+}
+
+/* Sidebar */
+.pr-sidebar {
+    font-size: 14px;
+    position: sticky;
+    top: 64px;
+}
+.sidebar-section {
+    padding: 16px 0;
+}
+.sidebar-section h2 {
+    font-size: 14px;
+    font-weight: 400;
+    margin-bottom: 12px;
+}
+.sidebar-section .muted {
+    font-size: 14px;
+}
+.sidebar-list {
+    gap: 10px;
+}
+
+.stack-members {
+    border-left: none;
+    margin: 0;
+    gap: 6px;
+}
+.stack-member {
+    padding: 0;
+    gap: 10px;
+}
+.stack-member-position {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    font-size: 12px;
+    color: var(--color-text-secondary);
+}
+.stack-member.current .stack-member-position {
+    background: var(--color-text);
+    border-color: var(--color-text);
+    color: var(--color-bg);
+}
+.stack-member.current .stack-member-title {
+    font-weight: 500;
+}
+.stack-member.draft .stack-member-title {
+    color: var(--color-text-secondary);
+}
+.pr-sidebar .stack-onto {
+    margin-top: 6px;
+}
+
+.reviewer {
+    justify-content: flex-start;
+}
+.reviewer .who {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+}
+.reviewer .avatar {
+    border-radius: 50%;
+}
+.reviewer .review-status {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: 12px;
+    color: var(--color-text-secondary);
+}
+.review-dot {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    border-radius: 50%;
+    border: 2px solid var(--color-ci-pending);
+    background: none;
+}
+.review-dot.review-approved {
+    border-color: var(--color-open);
+    background: var(--color-open);
+}
+.review-dot.review-changes {
+    border-color: var(--color-ci-failure);
+    background: var(--color-ci-failure);
+}
+.review-dot.requested {
+    border-color: var(--color-border);
+}
+
+.sidebar-checks li.sidebar-check {
+    justify-content: flex-start;
+    gap: 10px;
+}
+.sidebar-check .merge-mark,
+.merge-box .merge-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    flex: none;
+    border-radius: 50%;
+    font-size: 11px;
+    color: var(--color-btn-text);
+    background: var(--color-text-secondary);
+}
+.tone-ok .merge-mark,
+.tone-merged .merge-mark {
+    background: var(--color-open);
+    color: var(--color-btn-text);
+}
+.tone-fail .merge-mark {
+    background: var(--color-ci-failure);
+    color: var(--color-btn-text);
+}
+.tone-warn .merge-mark,
+.tone-pending .merge-mark {
+    background: none;
+    border: 2px dashed var(--color-ci-pending);
+    color: transparent;
+}
+.tone-neutral .merge-mark {
+    background: none;
+    border: 2px solid var(--color-border);
+    color: transparent;
+}
+.sidebar-check-state {
+    margin-left: auto;
+}
+
+.pr-sidebar .merge-box {
+    border: none;
+    border-top: 1px solid var(--color-border);
+    border-radius: 0;
+    padding-top: 12px;
+}
+.pr-sidebar .merge-row {
+    padding: 6px 0;
+    font-size: 14px;
+    align-items: center;
+}
+.pr-sidebar .merge-row + .merge-row {
+    border-top: none;
+}
+.pr-sidebar .merge-title {
+    font-weight: 400;
+}
+.pr-sidebar .merge-detail {
+    width: 100%;
+    padding-left: 26px;
+}
+.pr-sidebar .merge-actions {
+    padding: 8px 0 0;
+    border-top: none;
+    background: none;
+}
+.pr-sidebar .merge-buttons {
+    flex-direction: column;
+    align-items: stretch;
+}
+.pr-sidebar .merge-land,
+.pr-sidebar .merge-update {
+    flex-wrap: wrap;
+}
+.pr-sidebar .sidebar-checks-more {
+    margin-top: 10px;
+}
+.pr-sidebar .sidebar-checks-more summary {
+    list-style: none;
+    font-size: 14px;
+}
+.pr-sidebar .sidebar-checks-more summary::-webkit-details-marker {
+    display: none;
+}
+.pr-sidebar .sidebar-checks-more[open] summary {
+    margin-bottom: 10px;
+}
+.pr-sidebar .sidebar-section > p.muted {
+    font-style: normal;
+}

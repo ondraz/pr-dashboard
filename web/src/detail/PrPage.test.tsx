@@ -269,17 +269,23 @@ describe("PR page", () => {
     it("opens a PR at its GitHub path with its header and every badge the list gives it", async () => {
         open("/acme/widgets/pull/12");
         const title = await heading();
-        expect(title.textContent).toContain("#12");
-        expect(within(title).getByRole("link", { name: "Open #12 on GitHub" }).getAttribute("href")).toBe(PR_URL);
+        expect(title.textContent).toBe("Turn the gears");
+        expect(screen.getByRole("link", { name: "Open acme/widgets#12 on GitHub" }).getAttribute("href")).toBe(PR_URL);
 
-        const subhead = document.querySelector(".pr-subhead") as HTMLElement;
-        expect(within(subhead).getByText("Open").className).toBe("state-pill open");
-        expect(subhead.textContent).toContain("alice wants to merge 2 commits into mid from tip");
+        const header = document.querySelector(".pr-header") as HTMLElement;
+        expect(within(header).getByText("Open").className).toBe("state-pill open");
+        expect(within(header).getByRole("link", { name: "widgets #12" }).getAttribute("href")).toBe(PR_URL);
+        expect(header.querySelector(".pr-branches")?.textContent).toBe("tip→intomid");
+        expect(within(header).getByRole("link", { name: "2 commits" }).getAttribute("href")).toBe(
+            "/acme/widgets/pull/12/commits",
+        );
+        expect((await within(header).findByTitle("Level 2 of 3 in this stack")).textContent).toBe("2/3");
+
+        const subhead = header.querySelector(".pr-subhead") as HTMLElement;
         expect(within(subhead).getByText("Auto-merge").title).toBe(
             "Auto-merge enabled (squash) by alice - merges on its own once checks and reviews pass",
         );
         expect(within(subhead).getByText("Conflicts")).toBeTruthy();
-        expect((await within(subhead).findByTitle("Level 2 of 3 in this stack")).textContent).toBe("2/3");
         // Only the open thread counts; the resolved one came on the second page.
         await waitFor(() => expect(within(subhead).getByText("1 unresolved")).toBeTruthy());
         expect(
@@ -288,13 +294,13 @@ describe("PR page", () => {
             ).getAttribute("href"),
         ).toBe(`claude://claude.ai/epitaxy/${madeSession.id}`);
 
-        expect(screen.getByRole("link", { name: "Conversation" }).getAttribute("aria-current")).toBe("page");
-        const checksTab = screen.getByRole("link", { name: /Checks/ });
-        expect(checksTab.getAttribute("href")).toBe("/acme/widgets/pull/12/checks");
-        expect(checksTab.textContent).toBe("Checks 4");
-        expect(screen.getByRole("link", { name: /Files changed/ }).getAttribute("href")).toBe(
-            "/acme/widgets/pull/12/files",
-        );
+        // Summary and Changes; the commits and checks open from the summary.
+        const tabs = screen.getByRole("navigation", { name: "Pull request" });
+        expect(within(tabs).getByRole("link", { name: "Summary" }).getAttribute("aria-current")).toBe("page");
+        const changes = within(tabs).getByRole("link", { name: /Changes/ });
+        expect(changes.getAttribute("href")).toBe("/acme/widgets/pull/12/files");
+        expect(changes.textContent).toBe("Changes 3");
+        expect(within(tabs).getAllByRole("link")).toHaveLength(2);
     });
 
     it("shows the description and the whole timeline, with each review's threads", async () => {
@@ -311,9 +317,10 @@ describe("PR page", () => {
             event.textContent?.replace(/\s+/g, " ").trim(),
         );
         expect(events).toEqual([
+            "alice opened this pull request 7d ago",
             "alice requested a review from bob 2d ago",
             "alice added the backend label 2d ago",
-            "alice added 2 commits",
+            "2 commits 2d ago",
             "bob requested changes 2d ago",
             "alice force-pushed the branch from bbbbbbb to ccccccc 2d ago",
             "alice changed the title Turn gears Turn the gears 2d ago",
@@ -344,7 +351,15 @@ describe("PR page", () => {
         const sections = [...document.querySelectorAll(".pr-sidebar > section")].map((s) =>
             s.getAttribute("aria-label"),
         );
-        expect(sections.slice(0, 4)).toEqual(["Unresolved comments", "Checks", "Reviewers", "Linked issues"]);
+        // The stack, when it has loaded, comes first; the merge status last.
+        expect(sections.filter((name) => name !== "Stack")).toEqual([
+            "Unresolved comments",
+            "Reviewers",
+            "Checks",
+            "Sessions",
+            "Linked issues",
+            "Merge status",
+        ]);
         for (const gone of ["Assignees", "Labels", "Milestone"])
             expect(screen.queryByRole("region", { name: gone })).toBeNull();
         const reviewers = [...section("Reviewers").querySelectorAll("li")].map((row) => row.textContent);
@@ -405,18 +420,24 @@ describe("PR page", () => {
     it("shows the stack the PR sits in, each member opening here", async () => {
         const { router } = open("/acme/widgets/pull/12");
         await heading();
-        const stack = await screen.findByRole("region", { name: "Stack of 3" });
-        // Tip first: carol's PR on top, bob's at the bottom on main.
-        expect([...stack.querySelectorAll(".stack-member")].map((row) => row.textContent)).toEqual([
-            "#14 Paint the gearscarol",
-            "#12 Turn the gearsalice",
-            "#11 Mount the gearsbob",
+        const stack = await screen.findByRole("region", { name: "Stack" });
+        // Bottom first, numbered in the order they land: bob's on main, then this one, then carol's.
+        const members = [...stack.querySelectorAll(".stack-member")];
+        expect(members.map((row) => row.textContent)).toEqual([
+            "1Mount the gears",
+            "2Turn the gears",
+            "3Paint the gears",
         ]);
-        expect(stack.querySelector('[aria-current="page"]')?.textContent).toContain("#12");
+        expect(members.map((row) => row.getAttribute("title"))).toEqual([
+            "#11 by bob: Mount the gears",
+            "#12 by alice: Turn the gears",
+            "#14 by carol: Paint the gears",
+        ]);
+        expect(stack.querySelector('[aria-current="page"]')?.textContent).toBe("2Turn the gears");
         expect(within(stack).getByText("onto main")).toBeTruthy();
         expect(screen.getByTitle("Level 2 of 3 in this stack").textContent).toBe("2/3");
 
-        fireEvent.click(within(stack).getByRole("link", { name: "#11 Mount the gears" }));
+        fireEvent.click(within(stack).getByRole("link", { name: "Mount the gears" }));
         await waitFor(() => expect(router.state.location.pathname).toBe("/acme/widgets/pull/11"));
     });
 
@@ -544,9 +565,10 @@ describe("PR page", () => {
             event.textContent?.replace(/\s+/g, " ").trim(),
         );
         expect(events).toEqual([
+            "alice opened this pull request 7d ago",
             "alice requested a review from bob 2d ago",
-            "alice added a commit",
-            "alice added a commit",
+            "1 commit 2d ago",
+            "1 commit 1d ago",
         ]);
         expect([...conversation.querySelectorAll(".commit-headline")].map((row) => row.textContent)).toEqual([
             "Cut the teeth",
@@ -554,7 +576,7 @@ describe("PR page", () => {
         ]);
         expect(restRequests).toEqual(["/repos/acme/widgets/pulls/12/commits"]);
 
-        fireEvent.click(screen.getByRole("link", { name: /Commits/ }));
+        fireEvent.click(screen.getByRole("link", { name: /^\d+ commits?$/ }));
         await screen.findAllByText(/Commits on/);
         expect(document.querySelectorAll(".commits-tab .commit-row")).toHaveLength(2);
     });
@@ -562,7 +584,7 @@ describe("PR page", () => {
     it("lists the commits by day", async () => {
         open("/acme/widgets/pull/12");
         await heading();
-        fireEvent.click(screen.getByRole("link", { name: /Commits/ }));
+        fireEvent.click(screen.getByRole("link", { name: /^\d+ commits?$/ }));
         const tab = await screen.findByText(/Commits on/);
         const day = tab.closest(".commit-day") as HTMLElement;
         expect([...day.querySelectorAll(".commit-headline")].map((row) => row.textContent)).toEqual([
@@ -580,7 +602,7 @@ describe("PR page", () => {
         fireEvent.click(await screen.findByRole("link", { name: "Turn the gears" }));
         await heading();
         expect(router.state.location.pathname).toBe("/acme/widgets/pull/12");
-        fireEvent.click(screen.getByRole("link", { name: /Commits/ }));
+        fireEvent.click(screen.getByRole("link", { name: /^\d+ commits?$/ }));
         await screen.findByText(/Commits on/);
 
         fireEvent.click(screen.getByRole("link", { name: "Pull requests" }));
@@ -598,9 +620,9 @@ describe("PR page", () => {
         router.history.back();
         await heading();
         // Opening a tab now takes the list's place in history.
-        fireEvent.click(screen.getByRole("link", { name: /Commits/ }));
+        fireEvent.click(screen.getByRole("link", { name: /^\d+ commits?$/ }));
         await screen.findByText(/Commits on/);
-        fireEvent.click(screen.getByRole("link", { name: "Conversation" }));
+        fireEvent.click(screen.getByRole("link", { name: "Summary" }));
         await screen.findByText("Turns them.");
 
         fireEvent.click(screen.getByRole("link", { name: "Pull requests" }));
@@ -643,7 +665,11 @@ describe("PR page", () => {
     it("lists the head commit's checks, failing first, with their logs and annotations", async () => {
         open("/acme/widgets/pull/12/checks");
         await heading();
-        expect(screen.getByRole("link", { name: /Checks/ }).getAttribute("aria-current")).toBe("page");
+        expect(
+            within(screen.getByRole("region", { name: "Checks" }))
+                .getByRole("link", { name: "All checks" })
+                .getAttribute("href"),
+        ).toBe("/acme/widgets/pull/12/checks");
         expect(await screen.findByRole("heading", { name: "Some checks were not successful" })).toBeTruthy();
         expect(document.querySelector(".checks-summary")?.textContent).toContain(
             "1 failing, 1 pending, 2 successful, 1 skipped on tip-sha",

@@ -239,7 +239,7 @@ describe("threads", () => {
         fireEvent.click(tick);
         await waitFor(() => expect(callsOf("ResolveThread")).toEqual([{ threadId: "T_1" }]));
         await waitFor(() => expect(within(panel).queryByRole("checkbox", { name: "Resolve gears.ts:12" })).toBeNull());
-        expect(within(panel).getByText("Nothing is unresolved")).toBeTruthy();
+        expect(within(panel).getByText(/^\d+ resolved comments?$/)).toBeTruthy();
     });
 
     it("shows no write action with a read-only token", async () => {
@@ -328,7 +328,7 @@ describe("reactions", () => {
         nodes = [timeline.comment("IC_1", "carol", "<p>Looks close.</p>")];
         threads = [];
         open("/acme/widgets/pull/12");
-        const description = (await screen.findByText("Turns them.")).closest(".timeline-card") as HTMLElement;
+        const description = (await screen.findByText("Turns them.")).closest(".pr-description") as HTMLElement;
         const thumbs = within(description).getByRole("button", { name: "+1: 2" });
         expect(thumbs.getAttribute("aria-pressed")).toBe("true");
         fireEvent.click(thumbs);

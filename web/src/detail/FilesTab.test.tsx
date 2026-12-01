@@ -228,10 +228,10 @@ afterAll(() => server.close());
 describe("Files changed", () => {
     it("opens from the tab, full width, with the tree beside every diff in the tree's order", async () => {
         const { router } = open("/acme/widgets/pull/12");
-        fireEvent.click(await screen.findByRole("link", { name: /Files changed/ }));
+        fireEvent.click(await screen.findByRole("link", { name: /^Changes/ }));
         await fileSection("src/gears.ts");
         expect(router.state.location.pathname).toBe("/acme/widgets/pull/12/files");
-        expect(screen.getByRole("link", { name: /Files changed/ }).getAttribute("aria-current")).toBe("page");
+        expect(screen.getByRole("link", { name: /^Changes/ }).getAttribute("aria-current")).toBe("page");
         expect(screen.queryByRole("region", { name: "Reviewers" })).toBeNull();
         expect(document.querySelector(".detail-container")?.classList.contains("wide")).toBe(true);
 
@@ -431,7 +431,9 @@ describe("Files changed", () => {
         expect(screen.getByRole("heading", { level: 2, name: "Oil the axle" })).toBeTruthy();
         expect(screen.getByText("It squeaked.")).toBeTruthy();
         expect(document.querySelector(".commit-header .commit-meta")?.textContent).toContain("commit 2 of 2");
-        expect(screen.getByRole("link", { name: /Commits/ }).getAttribute("aria-current")).toBe("page");
+        expect(screen.getByRole("link", { name: /^\d+ commits?$/ }).getAttribute("href")).toBe(
+            "/acme/widgets/pull/12/commits",
+        );
         expect(document.querySelector(".commit-picker summary")?.textContent).toBe("Commit bbbbbbb ▾");
         expect(reads).toEqual([`commit ${SECOND}`]);
         // The checks ran on the head commit, so an earlier commit's diff has no annotations to read.

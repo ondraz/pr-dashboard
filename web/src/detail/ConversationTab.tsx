@@ -3,7 +3,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import { useKeys } from "../app/keys.ts";
 import { useWriteAccess } from "../app/writeAccess.tsx";
 import type { ReviewThread } from "../github/pullRequest.ts";
-import { CommitIcon } from "../list/icons.tsx";
+import { CommitIcon, PrOpenIcon } from "../list/icons.tsx";
 import { External } from "../list/PrRows.tsx";
 import {
     buildConversation,
@@ -21,7 +21,6 @@ import type { PrRoute } from "../logic/prRoute.ts";
 import { timeAgo } from "../logic/time.ts";
 import { prUnresolvedSummary } from "../logic/unresolved.ts";
 import { CommentBody } from "./CommentBody.tsx";
-import { MergeBox } from "./MergeBox.tsx";
 import { NewTag, useIsNew } from "./NewTag.tsx";
 import { PrComment } from "./PrComment.tsx";
 import { useOpenPr } from "./PrContext.tsx";
@@ -66,15 +65,23 @@ function Review({ review, threads }: { review: ReviewNode; threads: ReviewThread
     );
 }
 
+/** A run of commits as one row that opens to list them, open already when any of them is new. */
 function Commits({ commits, route }: { commits: CommitNode["commit"][]; route: PrRoute }) {
-    const author = commits[0]?.author;
+    const isNew = useIsNew();
+    const last = commits.at(-1);
+    const anyNew = commits.some((commit) => isNew(commit.committedDate, commit.author?.user?.login));
     return (
-        <div className="timeline-commits">
-            <div className="timeline-event">
+        <details className="timeline-commits activity-row" open={anyNew}>
+            <summary className="timeline-event">
                 <CommitIcon />
-                <span className="who">{author?.user?.login ?? author?.name ?? "Someone"}</span> added{" "}
-                {commits.length === 1 ? "a commit" : `${commits.length} commits`}
-            </div>
+                <span className="activity-what">{commits.length === 1 ? "1 commit" : `${commits.length} commits`}</span>{" "}
+                {last && <When at={last.committedDate} />}
+                {anyNew && (
+                    <span className="new-tag" title="Since you last opened this pull request">
+                        New
+                    </span>
+                )}
+            </summary>
             <ul className="commit-list">
                 {commits.map((commit) => (
                     <li key={commit.oid}>
@@ -90,7 +97,7 @@ function Commits({ commits, route }: { commits: CommitNode["commit"][]; route: P
                     </li>
                 ))}
             </ul>
-        </div>
+        </details>
     );
 }
 
@@ -189,7 +196,7 @@ function Item({ item, route }: { item: ConversationItem; route: PrRoute }) {
             return <Commits commits={item.commits} route={route} />;
         case "event":
             return (
-                <div className="timeline-event">
+                <div className="timeline-event activity-row">
                     <Who actor={item.event.actor} /> {eventText(item.event)} <When at={item.event.createdAt} />
                     <NewTag at={item.event.createdAt} author={item.event.actor?.login} />
                 </div>
@@ -244,7 +251,7 @@ function NewSince({ items }: { items: readonly ConversationItem[] }) {
     );
 }
 
-/** The description, then everything that happened on the PR, as on GitHub's Conversation tab. */
+/** The description, then everything that happened on the PR, newest last. */
 export function ConversationTab() {
     const { route, detail } = useOpenPr();
     const { pr, timeline, threads, complete } = detail;
@@ -273,13 +280,7 @@ export function ConversationTab() {
     });
     return (
         <div className="conversation">
-            <Card
-                header={
-                    <>
-                        <Who actor={pr.author} /> opened this <When at={pr.createdAt} />
-                    </>
-                }
-            >
+            <div className="pr-description">
                 <CommentBody
                     kind="description"
                     emptyText="No description provided."
@@ -292,39 +293,47 @@ export function ConversationTab() {
                         reactionGroups: pr.reactionGroups,
                     }}
                 />
-            </Card>
-            <div className="conversation-bar">
-                <fieldset className="segmented" aria-label="Show in the conversation">
-                    <button
-                        type="button"
-                        className="step-btn"
-                        aria-pressed={shown === "all"}
-                        onClick={() => setShown("all")}
-                    >
-                        Everything
-                    </button>
-                    <button
-                        type="button"
-                        className="step-btn"
-                        aria-pressed={shown === "unresolved"}
-                        onClick={() => setShown("unresolved")}
-                    >
-                        Unresolved <span className="tab-count">{summary.unresolved}</span>
-                    </button>
-                </fieldset>
             </div>
-            <NewSince items={visible} />
-            {visible.map((item) => (
-                <Item key={itemKey(item)} item={item} route={route} />
-            ))}
-            {shown === "unresolved" && !visible.length && <div className="empty">Nothing is unresolved.</div>}
-            {!complete && (
-                <div className="timeline-note">
-                    This conversation is longer than the page reads;{" "}
-                    <External href={pr.url}>the rest is on GitHub</External>.
+            <section className="activity" aria-label="Activity">
+                <div className="activity-head">
+                    <h2>Activity</h2>
+                    <fieldset className="segmented" aria-label="Show in the activity">
+                        <button
+                            type="button"
+                            className="step-btn"
+                            aria-pressed={shown === "all"}
+                            onClick={() => setShown("all")}
+                        >
+                            All activity
+                        </button>
+                        <button
+                            type="button"
+                            className="step-btn"
+                            aria-pressed={shown === "unresolved"}
+                            onClick={() => setShown("unresolved")}
+                        >
+                            Unresolved <span className="tab-count">{summary.unresolved}</span>
+                        </button>
+                    </fieldset>
                 </div>
-            )}
-            <MergeBox />
+                <NewSince items={visible} />
+                {shown === "all" && (
+                    <div className="timeline-event activity-row">
+                        <PrOpenIcon />
+                        <Who actor={pr.author} /> opened this pull request <When at={pr.createdAt} />
+                    </div>
+                )}
+                {visible.map((item) => (
+                    <Item key={itemKey(item)} item={item} route={route} />
+                ))}
+                {shown === "unresolved" && !visible.length && <div className="empty">Nothing is unresolved.</div>}
+                {!complete && (
+                    <div className="timeline-note">
+                        This conversation is longer than the page reads;{" "}
+                        <External href={pr.url}>the rest is on GitHub</External>.
+                    </div>
+                )}
+            </section>
             {canWrite && <PrComment />}
         </div>
     );

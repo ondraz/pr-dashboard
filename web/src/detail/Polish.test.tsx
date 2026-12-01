@@ -267,7 +267,7 @@ describe("the conversation's Unresolved filter", () => {
         expect(screen.getByText("Why 3?", IN_CONVERSATION)).toBeTruthy();
         expect(screen.getByText("requested changes")).toBeTruthy();
 
-        fireEvent.click(screen.getByRole("button", { name: "Everything" }));
+        fireEvent.click(screen.getByRole("button", { name: "All activity" }));
         expect(screen.getByText("Looks close.")).toBeTruthy();
         expect(screen.getByText("Typo")).toBeTruthy();
     });
