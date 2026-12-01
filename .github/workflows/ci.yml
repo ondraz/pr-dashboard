@@ -31,18 +31,16 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      # Ubuntu's package mirrors time out now and then while Playwright installs Chromium's system
-      # packages; a fresh package index and another try usually get through.
-      - name: Install Chromium and its system packages
-        timeout-minutes: 20
+      # Only the headless browser, from Playwright's own download host. GitHub's Ubuntu runners come
+      # with Google Chrome and the libraries it needs; `--with-deps` would add fonts from Ubuntu's
+      # package mirrors, which time out often enough to fail the job, and the tests need none of them.
+      - name: Install Chromium
+        timeout-minutes: 10
         run: |
           for attempt in 1 2 3; do
-            npx playwright install --with-deps --only-shell chromium && exit 0
+            npx playwright install --only-shell chromium && exit 0
             echo "::warning::Installing Chromium failed (attempt $attempt of 3)"
-            if [ "$attempt" -lt 3 ]; then
-              sleep 20
-              sudo apt-get update
-            fi
+            if [ "$attempt" -lt 3 ]; then sleep 20; fi
           done
           exit 1
       - run: make e2e
