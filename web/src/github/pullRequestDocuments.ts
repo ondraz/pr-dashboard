@@ -433,6 +433,8 @@ export const pullRequestDetailQuery = graphql(`
                     }
                 }
                 changedFiles
+                additions
+                deletions
                 commits {
                     totalCount
                 }

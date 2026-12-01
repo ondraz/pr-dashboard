@@ -9,6 +9,7 @@ import { useWriteAccess } from "../app/writeAccess.tsx";
 import type { PullRequestDetail } from "../github/pullRequest.ts";
 import { ArrowLeftIcon, GitHubIcon } from "../list/icons.tsx";
 import { External } from "../list/PrRows.tsx";
+import { shortCount } from "../logic/diff.ts";
 import { githubPrUrl, type PrRoute } from "../logic/prRoute.ts";
 import { timeAgo } from "../logic/time.ts";
 import { AgentButtons, AgentPanel, type AgentTask } from "./AgentPanel.tsx";
@@ -47,13 +48,20 @@ function BackButton() {
  */
 function ViewTabs({ route, detail }: { route: PrRoute; detail: PullRequestDetail }) {
     const tab = { className: "view-tab", activeProps: { "aria-current": "page" as const } };
+    const { additions, deletions, changedFiles } = detail.pr;
     return (
         <nav className="view-tabs" aria-label="Pull request">
             <Link {...tab} to="/$owner/$repo/pull/$number" params={route} activeOptions={{ exact: true }}>
                 Summary
             </Link>
-            <Link {...tab} to="/$owner/$repo/pull/$number/files" params={route}>
-                Changes <span className="view-tab-count">{detail.pr.changedFiles}</span>
+            <Link
+                {...tab}
+                to="/$owner/$repo/pull/$number/files"
+                params={route}
+                title={`${changedFiles} ${changedFiles === 1 ? "file" : "files"} changed, ${additions} lines added and ${deletions} removed`}
+            >
+                Changes <span className="diffstat-add">+{shortCount(additions)}</span>{" "}
+                <span className="diffstat-del">−{shortCount(deletions)}</span>
             </Link>
         </nav>
     );

@@ -15,6 +15,7 @@ import {
     placeThreads,
     rangeOf,
     rawSectionOf,
+    shortCount,
     sinceReview,
     splitRawDiff,
     threadsOffLines,
@@ -30,6 +31,23 @@ const file = (path: string, extra: Partial<ChangedFile> = {}): ChangedFile => ({
     deletions: 1,
     patch: "@@ -1 +1 @@\n-old\n+new",
     ...extra,
+});
+
+describe("shortCount", () => {
+    it("keeps counts under a thousand whole, and shortens the rest to thousands", () => {
+        expect([0, 27, 999, 1000, 1049, 1050, 3140, 9960, 12_400, 105_000].map(shortCount)).toEqual([
+            "0",
+            "27",
+            "999",
+            "1K",
+            "1K",
+            "1.1K",
+            "3.1K",
+            "10K",
+            "12K",
+            "105K",
+        ]);
+    });
 });
 
 describe("patchIsComplete", () => {

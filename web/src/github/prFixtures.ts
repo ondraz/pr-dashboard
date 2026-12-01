@@ -180,6 +180,8 @@ export function pullRequestFields(extra: Partial<PullRequestFields> = {}): PullR
         latestReviews: { nodes: [] },
         closingIssuesReferences: { nodes: [] },
         changedFiles: 3,
+        additions: 12,
+        deletions: 3,
         commits: { totalCount: 2 },
         viewerDidAuthor: false,
         pendingReview: { nodes: [] },

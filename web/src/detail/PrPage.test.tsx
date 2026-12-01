@@ -299,7 +299,8 @@ describe("PR page", () => {
         expect(within(tabs).getByRole("link", { name: "Summary" }).getAttribute("aria-current")).toBe("page");
         const changes = within(tabs).getByRole("link", { name: /Changes/ });
         expect(changes.getAttribute("href")).toBe("/acme/widgets/pull/12/files");
-        expect(changes.textContent).toBe("Changes 3");
+        expect(changes.textContent).toBe("Changes +12 −3");
+        expect(changes.getAttribute("title")).toBe("3 files changed, 12 lines added and 3 removed");
         expect(within(tabs).getAllByRole("link")).toHaveLength(2);
     });
 

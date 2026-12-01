@@ -3133,9 +3133,13 @@ a.primary-btn:hover,
     color: var(--color-text);
     font-weight: 500;
 }
-.view-tab-count {
-    font-size: 12px;
-    color: var(--color-text-secondary);
+.view-tab .diffstat-add,
+.view-tab .diffstat-del {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+.view-tab .diffstat-add {
+    margin-left: 2px;
 }
 
 .icon-btn {

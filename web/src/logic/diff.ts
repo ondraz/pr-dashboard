@@ -22,6 +22,13 @@ export interface RawFileDiff {
     hunks: string | null;
 }
 
+/** A count of lines short enough for a tab: 950, 3.1K, 12K. */
+export function shortCount(count: number): string {
+    if (count < 1000) return String(count);
+    const thousands = count / 1000;
+    return `${thousands < 10 ? thousands.toFixed(1).replace(/\.0$/, "") : Math.round(thousands)}K`;
+}
+
 /** Past this many changed lines a file's diff waits for a click, as on GitHub. */
 export const LARGE_DIFF_LINES = 400;
 

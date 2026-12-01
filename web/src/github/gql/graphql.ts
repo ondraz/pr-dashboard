@@ -760,7 +760,7 @@ export type PullRequestDetailQueryVariables = Exact<{
 }>;
 
 
-export type PullRequestDetailQuery = { repository: { pullRequest: { id: string, number: number, title: string, url: string, state: PullRequestState, isDraft: boolean, createdAt: string, updatedAt: string, baseRefName: string, baseRefOid: string, headRefName: string, isCrossRepository: boolean, body: string, bodyHTML: string, viewerCanReact: boolean, changedFiles: number, viewerDidAuthor: boolean, viewerCanUpdate: boolean, viewerCanEditFiles: boolean, viewerCanUpdateBranch: boolean, viewerCanEnableAutoMerge: boolean, viewerCanDisableAutoMerge: boolean, viewerCanClose: boolean, viewerCanReopen: boolean, isMergeQueueEnabled: boolean, headRefOid: string, mergeable: MergeableState, mergeStateStatus: MergeStateStatus, reviewDecision: PullRequestReviewDecision | null, author:
+export type PullRequestDetailQuery = { repository: { pullRequest: { id: string, number: number, title: string, url: string, state: PullRequestState, isDraft: boolean, createdAt: string, updatedAt: string, baseRefName: string, baseRefOid: string, headRefName: string, isCrossRepository: boolean, body: string, bodyHTML: string, viewerCanReact: boolean, changedFiles: number, additions: number, deletions: number, viewerDidAuthor: boolean, viewerCanUpdate: boolean, viewerCanEditFiles: boolean, viewerCanUpdateBranch: boolean, viewerCanEnableAutoMerge: boolean, viewerCanDisableAutoMerge: boolean, viewerCanClose: boolean, viewerCanReopen: boolean, isMergeQueueEnabled: boolean, headRefOid: string, mergeable: MergeableState, mergeStateStatus: MergeStateStatus, reviewDecision: PullRequestReviewDecision | null, author:
         | { login: string, avatarUrl: string, url: string }
         | { login: string, avatarUrl: string, url: string }
         | { login: string, avatarUrl: string, url: string }
@@ -2374,6 +2374,8 @@ export const PullRequestDetailDocument = new TypedDocumentString(`
         }
       }
       changedFiles
+      additions
+      deletions
       commits {
         totalCount
       }
