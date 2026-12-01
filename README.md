@@ -5,8 +5,11 @@ have access to, grouped by repository. Like [GitHub Pulls](https://github.com/pu
 but grouped per repo, aware of stacked PRs, and able to show one change spread over
 several repositories as a single set.
 
-No build step and no backend: one static `index.html` that talks to the GitHub REST API
-straight from the browser with a token you provide.
+Clicking a PR opens it in the dashboard itself (see [PR page](#pr-page)).
+
+A React app that talks to the GitHub API straight from the browser, served by a small local Node
+server that signs you in through the dashboard's GitHub App and tells the page which Claude session
+made each PR. GitHub data never passes through the server.
 
 ## Features
 
@@ -43,6 +46,28 @@ straight from the browser with a token you provide.
   session in the desktop app (see [Claude sessions](#claude-sessions))
 - Light and dark theme, following the system setting
 
+## PR page
+
+Clicking a PR's title opens it in the dashboard; Cmd/Ctrl-click, or the GitHub icon beside the
+title, opens it on GitHub instead. The page lives at the same path as on GitHub
+(`/owner/repo/pull/123`, `.../commits`), so swapping `github.com` for `localhost:6789` in a link
+opens the PR here, and back, forward and reload work. **Pull requests** goes back to the list,
+scrolled where it was, with its tab and collapsed sections as they were. The list keeps
+refreshing meanwhile.
+
+- The header: title, state, `base` from `head`, the author, and the list's badges (auto-merge or
+  merge-queue position, conflicts, unresolved count, cross-repo set, Claude session buttons)
+- **Conversation**: the description, then everything that happened, in order: comments, reviews
+  with the threads they started (diff excerpt, every reply, resolved and outdated ones marked and
+  resolved ones folded), commits, force-pushes, review requests, label, title and base changes,
+  draft state, closing and merging. Bodies are the HTML GitHub rendered from the Markdown, run
+  through DOMPurify once more before they reach the page
+- **Commits**: the PR's commits, by day
+- **Checks** and **Files changed** open on GitHub for now, as does a single commit's diff
+
+The page refreshes on the list's schedule: on the fixed interval, or on returning to the tab for
+"on access". It is read-only; nothing on it writes to GitHub.
+
 ## Cross-repo grouping
 
 GitHub has no notion of a pull request that spans repositories: one change split over an
@@ -74,8 +99,7 @@ cross-repo set gets a badge naming the key and the number of repositories; click
 switches to **By feature** and jumps to the group. **By feature** puts the cross-repo sets
 first, split by repository inside, and collects everything else under Single-repo work.
 
-The grouping is display only. It does not gate merges, and the dashboard never writes to
-GitHub - the token is read-only.
+The grouping is display only and does not gate merges.
 
 ## Unresolved comments
 
@@ -106,6 +130,55 @@ rest of the dashboard is unaffected, and the reason is logged to the browser con
 
 ## Setup
 
+There are two ways to sign in. The GitHub App is the one to use; a fine-grained token is the
+read-only fallback for anyone the app does not cover.
+
+### Sign in with the GitHub App
+
+Once the app is configured (below), **Sign in with GitHub** shows a code to enter at
+[github.com/login/device](https://github.com/login/device). The local server runs GitHub's device
+flow, keeps the refresh token in `~/.config/pr-dashboard/auth.json` (readable only by you;
+`$XDG_CONFIG_HOME` or `PR_DASHBOARD_AUTH_FILE` move it), and hands the page only the access token,
+which expires after 8 hours. The page holds it in memory, asks the server for it on every load,
+and asks again shortly before it expires or when GitHub answers 401; the server refreshes it from
+the refresh token, which lasts six months and is renewed by every refresh, so you sign in again
+only after six months without using the dashboard. **Sign out** deletes the file. GitHub keeps the
+authorization until you revoke it under
+[Settings > Applications > Authorized GitHub Apps](https://github.com/settings/apps/authorizations).
+
+The app only reaches repositories it is installed on. A PR anywhere else (a personal repository,
+an open-source contribution) drops out of the list. A fine-grained token still reaches those, but
+only while you are signed out of the app, since the app's token wins when both are there. While a
+saved token loads the list, the sign-in form stays hidden, so to move from a token to the app click
+**Clear token** first.
+
+**Registering the app** is done once, by an owner of the organization:
+
+1. Under the organization's **Settings > Developer settings > GitHub Apps**, click
+   **New GitHub App**
+2. Name it (e.g. `pr-dashboard`) and set **Homepage URL** to this repository. Leave **Callback
+   URL** empty, keep **Expire user authorization tokens** on, and tick **Enable Device Flow**
+3. Under **Webhook**, untick **Active**
+4. Under **Repository permissions**, set **Pull requests** and **Contents** to **Read and
+   write**, and **Checks**, **Commit statuses** and **Actions** to **Read-only**. The write
+   permissions are for the review and merge actions the dashboard is gaining; nothing writes yet
+5. Under **Where can this GitHub App be installed?**, pick **Only on this account**, then
+   **Create GitHub App**
+6. Under **Install App**, install it on the organization and choose the repositories to include
+7. Share the **Client ID** from the app's **General** page. It is not a secret, and the app needs
+   no client secret or private key: the device flow works without one
+
+**Configuring it** on each machine: put the client id in `config.local.json` at the root of this
+repository (gitignored), or in `PR_DASHBOARD_CLIENT_ID`, which wins, and restart the server.
+
+```json
+{ "githubAppClientId": "Iv23li..." }
+```
+
+Without a client id the page offers only the token below.
+
+### Fine-grained token (read-only fallback)
+
 1. Go to [GitHub fine-grained tokens](https://github.com/settings/personal-access-tokens/new)
 2. Set **Token name** (e.g. `pr-dashboard`) and **Expiration** (max 366 days)
 3. Under **Resource owner**, select yourself or the organization whose PRs you want to see
@@ -117,23 +190,36 @@ rest of the dashboard is unaffected, and the reason is logged to the browser con
 
 Tick **Remember across sessions** to keep the token in `localStorage`; otherwise it lives
 in `sessionStorage` and is gone when the tab closes. **Clear token** removes it. The token
-never leaves the browser except in requests to `api.github.com`.
+never leaves the browser except in requests to `api.github.com`. When you are signed in through
+the app as well, the app's token is used.
 
 ## Running
+
+Needs Node 24 or newer (the version is pinned in `.nvmrc`), which runs the server's TypeScript
+directly. The first `make serve` installs the dependencies with `npm ci`, and every `make serve`
+builds the app into `web/dist` first when its sources changed.
 
 ```bash
 make serve          # serve on http://localhost:6789 and open a browser
 make serve PORT=8080
 make stop           # stop the server
+make dev            # the same server in the foreground, with Vite for hot reload
 ```
 
-Opening `index.html` directly over `file://` also works in Safari, which isolates
-`localStorage` per file. Firefox and Chrome share `localStorage` across all local files,
-so any other local page could read the token there - use the localhost server instead.
+The server binds to `127.0.0.1` and serves the built app, `/sessions.json` and the sign-in routes
+under `/auth/`. A path without a
+file name gets the app's page, so a link into the app survives a reload; any other path that is
+not a file of the build is a 404. The page comes with a strict Content Security Policy: only the
+bundle's own scripts and styles run, it connects only to the server and `api.github.com`, and it
+shows images only from GitHub. Every library is bundled at build time; nothing loads from a CDN.
+Under `make dev` Vite serves the page instead, without that policy, since its hot reload runs
+inline scripts.
+
+The app needs the server: opening the build over `file://` does not work.
 
 ## Claude sessions
 
-`make serve` runs [serve.py](serve.py), which serves the page and also answers
+`make serve` runs the server in [server/](server/), which serves the page and also answers
 `/sessions.json`: each PR URL mapped to the most recently active Claude session that made it,
 and to the one that reviewed it. It reads two places:
 
@@ -151,9 +237,9 @@ and to the one that reviewed it. It reads two places:
 Your own PRs show the session that made them; the two review tabs show the session that
 reviewed them.
 
-The list is read on every refresh and only answered to a `localhost` / `127.0.0.1` Host,
-with no CORS header, so other sites cannot read it. Served any other way (`file://`, a plain
-static server) the request fails quietly and the button is simply absent.
+The list is read on every refresh and only answered to a loopback Host (`localhost`,
+`127.0.0.1` or `[::1]`), with no CORS header, so other sites cannot read it. Served any other
+way (a plain static server) the request fails quietly and the button is simply absent.
 
 ## Collapsing
 
@@ -184,6 +270,44 @@ In live mode the change check is one GraphQL query (1 point of the 5,000-an-hour
 holds and each one's last update, head commit, mergeability, review decision, draft state and
 merge-queue position; a new or closed PR can take a minute to show, since GitHub's search index
 lags behind. A check run finishing does not count as a change, as the dashboard shows no CI.
+
+Opening a PR costs one GraphQL query for its header, description, timeline and review threads, and
+one more per further 100 timeline events or threads (up to 1,000 of each). The Commits tab is one
+more query per 100 commits.
+
+## Development
+
+```bash
+make test           # codegen, lint, type check, tests and build, as CI runs them on every PR
+make build          # build the React app into web/dist when its sources changed
+make codegen        # regenerate the GraphQL types after changing a query
+make format         # format and fix lint findings with Biome
+```
+
+`server/` holds the local server (Hono on `node:http`, run by Node without a build), and
+`shared/` the types of the payloads it answers. Its sign-in routes (`/auth/token`, `/auth/start`,
+`/auth/poll`, `/auth/sign-out`) are POST only, answer only a loopback `Host`, and refuse any
+request whose `Origin` or `Sec-Fetch-Site` says it comes from another site, so no other page can
+start a sign-in, sign you out or read the token; their tests run against a scripted stand-in for
+GitHub's sign-in endpoints. Tests run with Vitest; the session parsing is
+pinned against the fictional session files in `server/fixtures/`. Dependencies are pinned
+exactly, and `.npmrc` keeps npm from installing any version less than two weeks old.
+
+`web/` is the React app (Vite, TanStack Query and Router); see
+[the plan](docs/review-app-plan.md) for where it is going. `web/src/list/` is the list page and
+`web/src/detail/` the PR page; the list's data is loaded above both, so it survives opening a PR.
+`web/src/logic/` holds the dashboard's rules - stack building, cross-repo grouping, ticket
+parsing, the Copilot verdict, unresolved counts, review standing, filters and the list layout -
+as plain TypeScript without React or I/O, each pinned by unit tests.
+
+`web/src/github/` is the GitHub API layer the app loads through: Octokit with REST
+pagination, typed GraphQL documents whose types GraphQL Code Generator writes into
+`web/src/github/gql/` from GitHub's published schema (committed; CI fails when they are stale),
+and the loaders for the three tabs. Every GET that returned an ETag is asked for again with
+`If-None-Match`, so an unchanged resource comes back as a 304, which does not count against the
+rate limit, and each response's rate-limit headers are collected per bucket for the page to
+show. Its tests, and the component tests of both pages (Testing Library on jsdom), run against a GitHub API
+mocked with MSW; nothing in them reaches GitHub.
 
 ## License
 
