@@ -26,6 +26,9 @@ import { CommentComposer } from "./CommentComposer.tsx";
 import { Thread } from "./Thread.tsx";
 import { useFileText, useNearViewport } from "./useDiff.ts";
 
+// A notch under the library's 14px, so more of a long line fits.
+const DIFF_FONT_SIZE = 13;
+
 export type DiffMode = "unified" | "split";
 
 const STATUS_LABEL: Partial<Record<ChangedFile["status"], string>> = {
@@ -373,6 +376,7 @@ export function FileDiff(props: FileDiffProps) {
                                 diffFile={diffFile}
                                 diffViewMode={mode === "split" ? DiffModeEnum.SplitGitHub : DiffModeEnum.Unified}
                                 diffViewTheme={theme}
+                                diffViewFontSize={DIFF_FONT_SIZE}
                                 diffViewHighlight
                                 extendData={extendData}
                                 renderExtendLine={renderExtendLine}
