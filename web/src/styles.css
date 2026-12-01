@@ -2232,17 +2232,6 @@ button.step-btn:hover {
     font-size: 12px;
 }
 
-.threads-apart {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-bottom: 16px;
-}
-.threads-apart h2 {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--color-text-secondary);
-}
 .diff-threads {
     display: flex;
     flex-direction: column;

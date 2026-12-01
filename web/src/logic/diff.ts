@@ -287,7 +287,7 @@ export interface FileThreads<T> {
 
 export interface PlacedThreads<T> {
     byPath: Map<string, FileThreads<T>>;
-    /** Outdated threads and threads on files this diff does not show, listed apart from the diff. */
+    /** Outdated threads and threads on files this diff does not show; the Changes tab leaves them to the Summary. */
     apart: T[];
 }
 

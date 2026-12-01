@@ -7,7 +7,6 @@ import { currentOf, stepTo, useKeys } from "../app/keys.ts";
 import { usePersistedChoice } from "../app/storage.ts";
 import { useWriteAccess } from "../app/writeAccess.tsx";
 import type { FileViewedState } from "../github/gql/graphql.ts";
-import type { ReviewThread } from "../github/pullRequest.ts";
 import { setFileViewed } from "../github/review.ts";
 import { External } from "../list/PrRows.tsx";
 import { annotationsByPath } from "../logic/checks.ts";
@@ -35,7 +34,7 @@ import { CommitPicker } from "./CommitPicker.tsx";
 import { type DiffMode, FileDiff } from "./FileDiff.tsx";
 import { FileTree } from "./FileTree.tsx";
 import { useOpenPr } from "./PrContext.tsx";
-import { stepThread, Thread } from "./Thread.tsx";
+import { stepThread } from "./Thread.tsx";
 import { type DiffFiles, useColorScheme, useDiffFiles, useRawDiff } from "./useDiff.ts";
 import { prQueryKey, usePullRequestChecks, usePullRequestCommits, useViewedFiles } from "./usePullRequest.ts";
 import { usePrWrite } from "./useWrite.ts";
@@ -136,21 +135,6 @@ function useComposers(route: PrRoute): Map<string, CommentTarget[]> {
         }
         return byPath;
     }, [keys, prefix]);
-}
-
-function ThreadsApart({ threads }: { threads: ReviewThread[] }) {
-    if (!threads.length) return null;
-    return (
-        <section className="threads-apart" aria-label="Threads outside the diff">
-            <h2>
-                {threads.length} {threads.length === 1 ? "thread is" : "threads are"} not on the current diff: outdated,
-                or on a file it no longer changes
-            </h2>
-            {threads.map((thread) => (
-                <Thread key={thread.id} thread={thread} />
-            ))}
-        </section>
-    );
 }
 
 /** The files' diffs on the page, in the order they show. */
@@ -365,7 +349,6 @@ export function FilesTab() {
                     </div>
                 )}
                 <NewCommits route={route} spec={spec} />
-                {placed && <ThreadsApart threads={placed.apart} />}
                 <div className="files-layout">
                     <FileTree tree={tree} filter={filter} onFilter={setFilter} onOpen={open} />
                     <div className="file-diffs">

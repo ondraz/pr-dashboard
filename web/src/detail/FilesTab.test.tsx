@@ -355,7 +355,7 @@ describe("Files changed", () => {
         expect(document.querySelectorAll(".file-body")).toHaveLength(5);
     });
 
-    it("shows each review thread at its line, file threads above the file, and outdated ones apart", async () => {
+    it("shows each review thread at its line and file threads above the file, leaving outdated ones to the summary", async () => {
         threads = [
             reviewThread("T_line", "PRR_1", [{ login: "bob", bodyHTML: "<p>Why 3?</p>" }], { line: 2 }),
             reviewThread("T_file", "PRR_1", [{ login: "bob", bodyHTML: "<p>Rename it back?</p>" }], {
@@ -388,10 +388,9 @@ describe("Files changed", () => {
         expect(within(guide).getByText("Rename it back?")).toBeTruthy();
         expect(within(guide).getByText("File renamed without changes.")).toBeTruthy();
 
-        const apart = screen.getByRole("region", { name: "Threads outside the diff" });
-        expect(within(apart).getByText("Was 2 before.")).toBeTruthy();
-        expect(within(apart).getByText("Outdated")).toBeTruthy();
-        expect(apart.querySelector(".hunk")).not.toBeNull();
+        // Nothing sits above the diff: a thread the diff no longer shows is read on the Summary.
+        expect(screen.queryByText("Was 2 before.")).toBeNull();
+        expect(screen.queryByRole("region", { name: "Threads outside the diff" })).toBeNull();
     });
 
     it("shows the checks' annotations at their lines, and above the file when the diff leaves the line out", async () => {
