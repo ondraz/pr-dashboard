@@ -3605,3 +3605,16 @@ body.is-resizing {
 .pr-sidebar .sidebar-section > p.muted {
     font-style: normal;
 }
+
+/* Pending comments a push left off the diff, under the review they go out with. */
+.review-outdated {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: -8px 0 16px;
+}
+.review-outdated h3 {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-text-secondary);
+}

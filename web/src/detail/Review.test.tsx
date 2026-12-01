@@ -428,6 +428,26 @@ describe("submitting a review", () => {
         expect(await screen.findByRole("button", { name: "Finish your review (1)" })).toBeTruthy();
     });
 
+    it("lists the pending comments a push left off the diff under the review form, and only those", async () => {
+        fields = { ...fields, pendingReview: pending("PRR_open", 2) };
+        threads = [
+            reviewThread("T_on", "PRR_open", [{ login: "alice", bodyHTML: "<p>Still here</p>", pending: true }]),
+            reviewThread("T_off", "PRR_open", [{ login: "alice", bodyHTML: "<p>Line moved</p>", pending: true }], {
+                isOutdated: true,
+            }),
+            reviewThread("T_sent", "PRR_1", [{ login: "bob", bodyHTML: "<p>Old news</p>" }], { isOutdated: true }),
+        ];
+        open("/acme/widgets/pull/12");
+        fireEvent.click(await screen.findByRole("button", { name: "Finish your review (2)" }));
+        const off = screen.getByRole("region", { name: "Pending comments off the diff" });
+        expect(off.querySelector("h3")?.textContent).toBe(
+            "1 pending comment on lines the diff no longer shows, sent with the review",
+        );
+        expect(within(off).getByText("Line moved")).toBeTruthy();
+        expect(within(off).queryByText("Still here")).toBeNull();
+        expect(within(off).queryByText("Old news")).toBeNull();
+    });
+
     it("discards the pending review only once confirmed", async () => {
         fields = { ...fields, pendingReview: pending("PRR_open", 1) };
         threads = [reviewThread("T_p", "PRR_open", [{ login: "bob", bodyHTML: "<p>Hmm</p>", pending: true }])];

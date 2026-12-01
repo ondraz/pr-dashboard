@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useDraft } from "../app/drafts.ts";
 import { discardReview, submitReview } from "../github/review.ts";
+import { isPendingThread } from "../logic/conversation.ts";
 import { draftPrefix, REVIEW_SLOT } from "../logic/drafts.ts";
 import { type ReviewEvent, submitBlocker } from "../logic/review.ts";
 import { MarkdownEditor } from "./MarkdownEditor.tsx";
 import { useOpenPr } from "./PrContext.tsx";
+import { Thread } from "./Thread.tsx";
 import { usePrWrite, useReviewSubject } from "./useWrite.ts";
 
 const EVENTS: readonly { event: ReviewEvent; label: string; hint: string }[] = [
@@ -35,86 +37,105 @@ export function ReviewPanel({ onDone }: { onDone: () => void }) {
         clear();
         onDone();
     };
+    // A pending comment whose line a push took out of the diff shows nowhere else: the Changes tab
+    // draws only what the diff holds, and the Summary leaves an unsent review out.
+    const outdated = useMemo(
+        () => detail.threads.filter((thread) => isPendingThread(thread) && thread.isOutdated),
+        [detail.threads],
+    );
 
     return (
-        <form
-            className="review-panel"
-            aria-label="Submit review"
-            onSubmit={(formEvent) => {
-                formEvent.preventDefault();
-                if (!blocker && !busy) submit.mutate({ event, body }, { onSuccess: done });
-            }}
-        >
-            <h2>Finish your review</h2>
-            <MarkdownEditor
-                route={route}
-                label="Review summary"
-                value={body}
-                onChange={setText}
-                placeholder="Leave a comment"
-                autoFocus
-            />
-            <fieldset className="review-events">
-                <legend>Review</legend>
-                {EVENTS.map((choice) => {
-                    const refused = detail.pr.viewerDidAuthor && choice.event !== "COMMENT";
-                    return (
-                        <label key={choice.event} className={refused ? "muted" : undefined}>
-                            <input
-                                type="radio"
-                                name="review-event"
-                                value={choice.event}
-                                checked={event === choice.event}
-                                disabled={refused}
-                                onChange={() => setEvent(choice.event)}
-                            />
-                            <span className="review-event-label">{choice.label}</span>
-                            <span className="review-event-hint">
-                                {refused ? "Not on your own pull request." : choice.hint}
-                            </span>
-                        </label>
-                    );
-                })}
-            </fieldset>
-            {error && <p className="error-text">{error.message}</p>}
-            <div className="composer-actions">
-                {subject.pendingReviewId &&
-                    (confirmDiscard ? (
-                        <>
-                            <span className="muted">
-                                Discard the review and its {plural(pending, "pending comment")}?
-                            </span>
-                            <button type="button" className="step-btn" onClick={() => setConfirmDiscard(false)}>
-                                Keep it
-                            </button>
+        <>
+            <form
+                className="review-panel"
+                aria-label="Submit review"
+                onSubmit={(formEvent) => {
+                    formEvent.preventDefault();
+                    if (!blocker && !busy) submit.mutate({ event, body }, { onSuccess: done });
+                }}
+            >
+                <h2>Finish your review</h2>
+                <MarkdownEditor
+                    route={route}
+                    label="Review summary"
+                    value={body}
+                    onChange={setText}
+                    placeholder="Leave a comment"
+                    autoFocus
+                />
+                <fieldset className="review-events">
+                    <legend>Review</legend>
+                    {EVENTS.map((choice) => {
+                        const refused = detail.pr.viewerDidAuthor && choice.event !== "COMMENT";
+                        return (
+                            <label key={choice.event} className={refused ? "muted" : undefined}>
+                                <input
+                                    type="radio"
+                                    name="review-event"
+                                    value={choice.event}
+                                    checked={event === choice.event}
+                                    disabled={refused}
+                                    onChange={() => setEvent(choice.event)}
+                                />
+                                <span className="review-event-label">{choice.label}</span>
+                                <span className="review-event-hint">
+                                    {refused ? "Not on your own pull request." : choice.hint}
+                                </span>
+                            </label>
+                        );
+                    })}
+                </fieldset>
+                {error && <p className="error-text">{error.message}</p>}
+                <div className="composer-actions">
+                    {subject.pendingReviewId &&
+                        (confirmDiscard ? (
+                            <>
+                                <span className="muted">
+                                    Discard the review and its {plural(pending, "pending comment")}?
+                                </span>
+                                <button type="button" className="step-btn" onClick={() => setConfirmDiscard(false)}>
+                                    Keep it
+                                </button>
+                                <button
+                                    type="button"
+                                    className="danger-btn"
+                                    disabled={busy}
+                                    onClick={() => {
+                                        const id = subject.pendingReviewId;
+                                        if (id) discard.mutate(id, { onSuccess: done });
+                                    }}
+                                >
+                                    Discard review
+                                </button>
+                            </>
+                        ) : (
                             <button
                                 type="button"
-                                className="danger-btn"
+                                className="step-btn"
                                 disabled={busy}
-                                onClick={() => {
-                                    const id = subject.pendingReviewId;
-                                    if (id) discard.mutate(id, { onSuccess: done });
-                                }}
+                                onClick={() => setConfirmDiscard(true)}
                             >
                                 Discard review
                             </button>
-                        </>
-                    ) : (
-                        <button
-                            type="button"
-                            className="step-btn"
-                            disabled={busy}
-                            onClick={() => setConfirmDiscard(true)}
-                        >
-                            Discard review
-                        </button>
+                        ))}
+                    {blocker && <span className="muted">{blocker}</span>}
+                    <button type="submit" className="primary-btn" disabled={!!blocker || busy}>
+                        Submit review
+                    </button>
+                </div>
+            </form>
+            {outdated.length > 0 && (
+                <section className="review-outdated" aria-label="Pending comments off the diff">
+                    <h3>
+                        {plural(outdated.length, "pending comment")} on lines the diff no longer shows, sent with the
+                        review
+                    </h3>
+                    {outdated.map((thread) => (
+                        <Thread key={thread.id} thread={thread} />
                     ))}
-                {blocker && <span className="muted">{blocker}</span>}
-                <button type="submit" className="primary-btn" disabled={!!blocker || busy}>
-                    Submit review
-                </button>
-            </div>
-        </form>
+                </section>
+            )}
+        </>
     );
 }
 
