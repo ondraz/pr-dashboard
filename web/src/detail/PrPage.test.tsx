@@ -462,6 +462,55 @@ describe("PR page", () => {
         expect(localStorage.getItem("sidebar_width")).toBeNull();
     });
 
+    it("keeps a merged PR in its stack, steps over an abandoned PR above it, and leaves merged ones alone", async () => {
+        // 12 itself was merged; 15 was closed unmerged on 12's branch with 16 still on it; 20 to 29 were
+        // merged into 12's branch long ago.
+        const pulls = [
+            restPulls[11],
+            { ...restPulls[12], state: "closed", merged_at: "2026-11-28T10:00:00Z" },
+            restPulls[14],
+            pullJson("acme/widgets", 15, "abandoned", "tip", { state: "closed", merged_at: null }),
+            pullJson("acme/widgets", 16, "rebuilt", "abandoned", { title: "Rebuild the gears" }),
+            ...Array.from({ length: 10 }, (_, i) =>
+                pullJson("acme/widgets", 20 + i, `old-${i}`, "tip", {
+                    state: "closed",
+                    merged_at: "2026-10-01T10:00:00Z",
+                }),
+            ),
+        ];
+        const bases: string[] = [];
+        server.use(
+            http.get(`${API}/repos/:owner/:repo/pulls/:number`, ({ params }) => {
+                const found = pulls.find((pr) => pr.number === Number(params.number));
+                return found ? HttpResponse.json(found) : HttpResponse.json({ message: "Not Found" }, { status: 404 });
+            }),
+            http.get(`${API}/repos/:owner/:repo/pulls`, ({ request }) => {
+                const query = new URL(request.url).searchParams;
+                const head = query.get("head");
+                const base = query.get("base");
+                if (base) bases.push(base);
+                return HttpResponse.json(
+                    pulls.filter(
+                        (pr) => (head ? pr.head.label === head : true) && (base ? pr.base.ref === base : true),
+                    ),
+                );
+            }),
+        );
+        open("/acme/widgets/pull/12");
+        await heading();
+        const stack = await screen.findByRole("region", { name: "Stack" });
+        expect([...stack.querySelectorAll(".stack-member")].map((row) => row.textContent)).toEqual([
+            "1Mount the gears",
+            "2Turn the gears",
+            "3Paint the gears",
+            "4Rebuild the gears",
+        ]);
+        expect(stack.querySelector('[aria-current="page"]')?.textContent).toBe("2Turn the gears");
+        // Up from 12: its own branch, then the branches of what is open or abandoned on it; never a merged one's.
+        expect(bases.filter((base) => base.startsWith("old-"))).toEqual([]);
+        expect(new Set(bases)).toEqual(new Set(["tip", "paint", "abandoned", "rebuilt"]));
+    });
+
     it("lists every Claude session behind the PR, the most recent first", async () => {
         open("/acme/widgets/pull/12");
         await heading();

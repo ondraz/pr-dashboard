@@ -27,7 +27,14 @@ export async function fetchPrByHead(
     return data.find((pr) => pr.state === "open") ?? data[0] ?? null;
 }
 
-/** The PRs on `branch`, open and closed; the closed ones are stepped through to the open PRs on theirs. */
+// Closed PRs on one branch the walk up steps through, the latest first.
+const CLOSED_PER_BRANCH = 3;
+
+/**
+ * The open PRs on `branch`, and the few latest closed without merging, which the walk up steps through
+ * to the open PRs on theirs: an abandoned step in a stack. A merged PR is left out, since a long-lived
+ * branch has had hundreds merged into it and following each would cost a request.
+ */
 async function fetchPrsOnBase(client: GitHubClient, repoFullName: string, branch: string): Promise<PullDetail[]> {
     const { owner, repo } = splitRepo(repoFullName);
     const { data } = await client.request("GET /repos/{owner}/{repo}/pulls", {
@@ -37,7 +44,9 @@ async function fetchPrsOnBase(client: GitHubClient, repoFullName: string, branch
         base: branch,
         per_page: 100,
     });
-    return data;
+    const open = data.filter((pr) => pr.state === "open");
+    const abandoned = data.filter((pr) => pr.state !== "open" && !pr.merged_at).slice(0, CLOSED_PER_BRANCH);
+    return [...open, ...abandoned];
 }
 
 /**
@@ -68,6 +77,7 @@ export async function loadStack(client: GitHubClient, route: PrRoute): Promise<S
         frontier = frontier.filter(ownBranch);
     }
 
-    const node = buildStackIndex([pr, ...below, ...above], repoFullName).get(pr.number);
+    // The PR on the page keeps its place even when it is closed or merged itself.
+    const node = buildStackIndex([{ ...pr, state: "open" }, ...below, ...above], repoFullName).get(pr.number);
     return node?.stack && node.stack.size > 1 ? node.stack.ordered : [];
 }
