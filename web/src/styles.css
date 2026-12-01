@@ -1952,7 +1952,8 @@ button.step-btn:hover {
     top: calc(var(--pr-topbar-height, 0px) + 12px);
     max-height: calc(100vh - var(--pr-topbar-height, 0px) - 24px);
     overflow: auto;
-    font-size: 13px;
+    /* A notch over the code's 12px monospace, which reads larger than the interface font at one size. */
+    font-size: 14px;
 }
 .file-filter {
     width: 100%;
@@ -1980,6 +1981,7 @@ button.step-btn:hover {
 }
 .tree-file {
     display: flex;
+    align-items: center;
     gap: 6px;
     width: 100%;
     padding: 2px 4px;
@@ -1997,16 +1999,30 @@ button.step-btn:hover {
 .tree-file:hover {
     background: var(--color-bg-secondary);
 }
+.tree-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 .tree-mark {
-    width: 10px;
+    display: inline-flex;
     flex-shrink: 0;
     color: var(--color-text-secondary);
+}
+.tree-mark svg {
+    width: 14px;
+    height: 14px;
 }
 .status-added .tree-mark {
     color: var(--color-open);
 }
 .status-removed .tree-mark {
     color: var(--color-closed);
+}
+.status-modified .tree-mark,
+.status-changed .tree-mark {
+    color: var(--color-ci-pending);
 }
 
 .file-diffs {

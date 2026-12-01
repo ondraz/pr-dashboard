@@ -26,8 +26,8 @@ import { CommentComposer } from "./CommentComposer.tsx";
 import { Thread } from "./Thread.tsx";
 import { useFileText, useNearViewport } from "./useDiff.ts";
 
-// A notch under the library's 14px, so more of a long line fits.
-const DIFF_FONT_SIZE = 13;
+// Under the library's 14px, so more of a long line fits, and level with the file tree beside it.
+const DIFF_FONT_SIZE = 12;
 
 export type DiffMode = "unified" | "split";
 

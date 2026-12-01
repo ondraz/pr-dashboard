@@ -237,14 +237,20 @@ describe("Files changed", () => {
 
         expect(document.querySelector(".files-summary")?.textContent).toBe("5 files changed +453 −2");
         const tree = screen.getByRole("navigation", { name: "Changed files" });
-        expect([...tree.querySelectorAll("summary, button")].map((node) => node.textContent)).toEqual([
+        // Each file carries what happened to it, as GitHub's icons do.
+        expect(
+            [...tree.querySelectorAll("summary, button")].map((node) => {
+                const mark = node.querySelector(".tree-mark");
+                return mark ? `${node.textContent} (${mark.getAttribute("title")})` : node.textContent;
+            }),
+        ).toEqual([
             "docs",
-            "→guide.md",
-            "+logo.png",
+            "guide.md (Moved from docs/manual.md)",
+            "logo.png (Added)",
             "src",
-            "•gears.ts",
-            "+table.ts",
-            "•package-lock.json",
+            "gears.ts (Modified)",
+            "table.ts (Added)",
+            "package-lock.json (Modified)",
         ]);
         expect(
             [...document.querySelectorAll(".file-diff")].map((section) => section.getAttribute("aria-label")),

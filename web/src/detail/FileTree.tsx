@@ -1,10 +1,16 @@
+import type { ReactNode } from "react";
+import { DiffAddedIcon, DiffModifiedIcon, DiffRemovedIcon, DiffRenamedIcon } from "../list/icons.tsx";
 import type { ChangedFile, FileTreeNode } from "../logic/diff.ts";
 
-const STATUS_MARK: Partial<Record<ChangedFile["status"], string>> = {
-    added: "+",
-    removed: "−",
-    renamed: "→",
-    copied: "→",
+/** What happened to a file, as GitHub marks it beside the file's name. */
+const STATUS: Record<ChangedFile["status"], { icon: ReactNode; label: string }> = {
+    added: { icon: <DiffAddedIcon />, label: "Added" },
+    removed: { icon: <DiffRemovedIcon />, label: "Deleted" },
+    modified: { icon: <DiffModifiedIcon />, label: "Modified" },
+    changed: { icon: <DiffModifiedIcon />, label: "Mode changed" },
+    unchanged: { icon: <DiffModifiedIcon />, label: "Unchanged" },
+    renamed: { icon: <DiffRenamedIcon />, label: "Moved" },
+    copied: { icon: <DiffRenamedIcon />, label: "Copied" },
 };
 
 function Nodes({ nodes, onOpen }: { nodes: readonly FileTreeNode[]; onOpen: (file: ChangedFile) => void }) {
@@ -19,10 +25,18 @@ function Nodes({ nodes, onOpen }: { nodes: readonly FileTreeNode[]; onOpen: (fil
                             title={node.path}
                             onClick={() => node.file && onOpen(node.file)}
                         >
-                            <span className="tree-mark" aria-hidden="true">
-                                {STATUS_MARK[node.file.status] ?? "•"}
+                            <span className="tree-name">{node.name}</span>
+                            <span
+                                className="tree-mark"
+                                aria-hidden="true"
+                                title={
+                                    node.file.previousPath
+                                        ? `${STATUS[node.file.status].label} from ${node.file.previousPath}`
+                                        : STATUS[node.file.status].label
+                                }
+                            >
+                                {STATUS[node.file.status].icon}
                             </span>
-                            {node.name}
                         </button>
                     </li>
                 ) : (
