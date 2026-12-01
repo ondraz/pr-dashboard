@@ -6,8 +6,12 @@ import { fetchStackParents } from "./stackParents.ts";
 
 const HOP_CAP = 5;
 
-/** The open PR whose head is `label` (`owner:branch`) in `repoFullName`, or null. */
-export async function fetchOpenPrByHead(
+/**
+ * The PR whose head is `label` (`owner:branch`) in `repoFullName`: the open one, else the latest closed
+ * one, which the stack steps through to what it sat on, or null. Asking for both costs no more than
+ * asking for the open one.
+ */
+export async function fetchPrByHead(
     client: GitHubClient,
     repoFullName: string,
     label: string,
@@ -16,19 +20,20 @@ export async function fetchOpenPrByHead(
     const { data } = await client.request("GET /repos/{owner}/{repo}/pulls", {
         owner,
         repo,
-        state: "open",
+        state: "all",
         head: label,
-        per_page: 1,
+        per_page: 10,
     });
-    return data[0] ?? null;
+    return data.find((pr) => pr.state === "open") ?? data[0] ?? null;
 }
 
-async function fetchOpenPrsOnBase(client: GitHubClient, repoFullName: string, branch: string): Promise<PullDetail[]> {
+/** The PRs on `branch`, open and closed; the closed ones are stepped through to the open PRs on theirs. */
+async function fetchPrsOnBase(client: GitHubClient, repoFullName: string, branch: string): Promise<PullDetail[]> {
     const { owner, repo } = splitRepo(repoFullName);
     const { data } = await client.request("GET /repos/{owner}/{repo}/pulls", {
         owner,
         repo,
-        state: "open",
+        state: "all",
         base: branch,
         per_page: 100,
     });
@@ -46,7 +51,7 @@ export async function loadStack(client: GitHubClient, route: PrRoute): Promise<S
         repo: route.repo,
         pull_number: route.number,
     });
-    const below = await fetchStackParents(repoFullName, [pr], (repo, label) => fetchOpenPrByHead(client, repo, label));
+    const below = await fetchStackParents(repoFullName, [pr], (repo, label) => fetchPrByHead(client, repo, label));
 
     // Only a branch of this repository can be the base of another PR in it.
     const ownBranch = (candidate: PullDetail) => candidate.head?.repo?.full_name === repoFullName;
@@ -55,7 +60,7 @@ export async function loadStack(client: GitHubClient, route: PrRoute): Promise<S
     let frontier: PullDetail[] = ownBranch(pr) ? [pr] : [];
     for (let hop = 0; hop < HOP_CAP && frontier.length; hop++) {
         const found = await Promise.all(
-            frontier.map((parent) => fetchOpenPrsOnBase(client, repoFullName, parent.head?.ref ?? "")),
+            frontier.map((parent) => fetchPrsOnBase(client, repoFullName, parent.head?.ref ?? "")),
         );
         frontier = found.flat().filter((candidate) => !known.has(candidate.number));
         for (const candidate of frontier) known.add(candidate.number);

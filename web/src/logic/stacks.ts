@@ -13,6 +13,8 @@ export interface PullDetail {
     number: number;
     title: string;
     html_url: string;
+    /** "closed" for a PR closed or merged with its branch still the base of another; absent means open. */
+    state?: string | null;
     body?: string | null;
     draft?: boolean | null;
     mergeable?: boolean | null;
@@ -131,19 +133,34 @@ const byNumber = (a: StackNode, b: StackNode) => a.number - b.number;
  * links form a stack. Maps each PR number to its node, which carries its position in the stack.
  */
 export function buildStackIndex(repoPRs: readonly PullDetail[], repoFullName: string): Map<number, StackNode> {
-    const nodes = repoPRs.map((pr) => toNode(pr, repoFullName));
+    const all = repoPRs.map((pr) => toNode(pr, repoFullName));
+    const closed = new Set(all.filter((_, i) => repoPRs[i]?.state === "closed"));
 
     const byHead = new Map<string, StackNode>();
-    for (const node of nodes) {
+    // An open PR wins a branch over a closed one that once had it.
+    for (const node of [...all.filter((node) => !closed.has(node)), ...closed]) {
         if (node.headLabel && !byHead.has(node.headLabel)) byHead.set(node.headLabel, node);
     }
-    for (const node of nodes) {
+    for (const node of all) {
         const parent = node.baseLabel ? byHead.get(node.baseLabel) : undefined;
         if (parent && parent !== node) {
             node.parent = parent;
             parent.children.push(node);
         }
     }
+    // A closed PR whose branch another still sits on drops out, and what sat on it sits on what it sat on:
+    // a step abandoned in the middle of a stack leaves the stack whole.
+    for (const gone of closed) {
+        const below = gone.parent;
+        if (below) below.children = below.children.filter((child) => child !== gone);
+        for (const child of gone.children) {
+            child.parent = below && below !== child ? below : null;
+            child.parent?.children.push(child);
+        }
+        gone.parent = null;
+        gone.children = [];
+    }
+    const nodes = all.filter((node) => !closed.has(node));
 
     // Retargeted branches can end up pointing at each other; cut the link closing the loop.
     for (const node of nodes) {

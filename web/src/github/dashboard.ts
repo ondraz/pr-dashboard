@@ -16,7 +16,7 @@ import { readChangeFingerprint } from "./changeCheck.ts";
 import type { GitHubClient } from "./client.ts";
 import { fetchOutstandingWork } from "./outstanding.ts";
 import { type PrRef, repoOfSearchHit } from "./repos.ts";
-import { fetchOpenPrByHead } from "./stack.ts";
+import { fetchPrByHead } from "./stack.ts";
 import { type FindPrByHead, fetchStackParents } from "./stackParents.ts";
 
 export type SearchHit = Endpoints["GET /search/issues"]["response"]["data"]["items"][number];
@@ -168,7 +168,7 @@ export async function loadDashboard(
             return null;
         });
     const findByHead: FindPrByHead = (repoFullName, label) =>
-        orNull(`the PR with head ${label} in ${repoFullName}`, () => fetchOpenPrByHead(client, repoFullName, label));
+        orNull(`the PR with head ${label} in ${repoFullName}`, () => fetchPrByHead(client, repoFullName, label));
 
     // Where the viewer's review stands, from the batch: null work (the batch failed) gives "UNKNOWN".
     const withMyReview = (hit: SearchHit, work: Map<string, OutstandingWork> | null) => {

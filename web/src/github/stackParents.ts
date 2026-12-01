@@ -2,14 +2,16 @@ import { type PullDetail, refLabel } from "../logic/stacks.ts";
 
 const HOP_CAP = 5;
 
-/** Looks up the open PR whose head is `label` in `repoFullName`, or null. */
+/** Looks up the PR whose head is `label` in `repoFullName`: the open one, else a closed one, or null. */
 export type FindPrByHead = (repoFullName: string, label: string) => Promise<PullDetail | null>;
 
 /**
- * The open PRs the viewer's own are stacked on but that are not theirs: from every base that is
- * neither the default branch nor the head of a PR already known, look up the open PR whose head it
+ * The PRs the viewer's own are stacked on but that are not theirs: from every base that is
+ * neither the default branch nor the head of a PR already known, look up the PR whose head it
  * is, and repeat from there, at most five times. Listing the whole repository instead would cost
- * pages of full PR objects in a busy one. PRs stacked on top by someone else stay unseen.
+ * pages of full PR objects in a busy one. PRs stacked on top by someone else stay unseen. A closed
+ * PR found on the way is returned too and followed to its own base, so the stack index can step over
+ * a step abandoned in the middle.
  */
 export async function fetchStackParents(
     repoFullName: string,
