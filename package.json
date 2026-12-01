@@ -48,5 +48,14 @@
     "typescript": "7.0.2",
     "vite": "8.3.8",
     "vitest": "5.1.0"
+  },
+  "overrides": {
+    "node-domexception": "npm:@nolyfill/domexception@1.0.28",
+    "graphql-config": {
+      "minimatch": "11.0.9"
+    }
+  },
+  "allowScripts": {
+    "fsevents": false
   }
 }

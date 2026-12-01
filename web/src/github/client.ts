@@ -10,7 +10,6 @@ import {
     RateLimits,
     RequestPause,
     rateLimitError,
-    readRateLimit,
     TimedOutError,
     unansweredError,
 } from "./rateLimits.ts";
