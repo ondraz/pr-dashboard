@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { DeviceCodePayload, PollPayload, TokenPayload } from "../../../shared/auth.ts";
 import type { PrSession } from "../../../shared/sessions.ts";
 import type { AuthApi } from "../app/auth.ts";
-import { outstanding, pullJson, review, searchHit, thread } from "../github/testFixtures.ts";
+import { batchPullRequest, pullJson, review, searchHit, thread } from "../github/testFixtures.ts";
 import { renderApp } from "../testApp.tsx";
 
 const API = "https://api.github.com";
@@ -50,13 +50,13 @@ const pulls: Record<string, ReturnType<typeof pullJson>> = {
     "acme/gadgets#30": pullJson("acme/gadgets", 30, "bobs-fix", "main", { user: { login: "bob" } }),
     "acme/widgets#40": pullJson("acme/widgets", 40, "carols-fix", "main", { user: { login: "carol" } }),
 };
-const reviews: Record<string, unknown[]> = {
+const reviews: Record<string, ReturnType<typeof review>[]> = {
     "acme/widgets#11": [review("bob", "APPROVED", "mid-sha")],
     "acme/gadgets#30": [review("alice", "CHANGES_REQUESTED", "older-sha")],
     "acme/widgets#40": [review("alice", "APPROVED", "carols-fix-sha")],
 };
-const threads: Record<string, ReturnType<typeof outstanding>> = {
-    "acme/widgets#12": outstanding([thread(false, "bob", "bob", "PRR_1", 3), thread(true, "bob", "alice")]),
+const threads: Record<string, ReturnType<typeof thread>[]> = {
+    "acme/widgets#12": [thread(false, "bob", "bob", "PRR_1", 3), thread(true, "bob", "alice")],
 };
 
 const handlers = [
@@ -89,7 +89,16 @@ const handlers = [
         const data: Record<string, unknown> = {};
         for (let n = 0; `number${n}` in variables; n++) {
             const key = `${variables[`owner${n}`]}/${variables[`name${n}`]}#${variables[`number${n}`]}`;
-            data[`pr${n}`] = { pullRequest: threads[key] ?? outstanding([]) };
+            const viewer = variables.withViewer ? String(variables.viewer) : null;
+            data[`pr${n}`] = {
+                pullRequest: batchPullRequest(
+                    pulls[key],
+                    reviews[key] ?? [],
+                    threads[key] ?? [],
+                    viewer,
+                    !!variables.withDetails,
+                ),
+            };
         }
         return HttpResponse.json({ data });
     }),
@@ -161,8 +170,8 @@ function renderPage(auth: AuthApi = Object.assign(new FakeAuthApi(), { configure
     const app = renderApp("/", {
         auth,
         fetchSessions: async () => ({
-            made: new Map([["https://github.com/acme/widgets/pull/12", madeSession]]),
-            reviewed: new Map<string, PrSession>(),
+            made: new Map([["https://github.com/acme/widgets/pull/12", [madeSession]]]),
+            reviewed: new Map<string, PrSession[]>(),
         }),
     });
     queryClients.push(app.queryClient);
@@ -411,17 +420,17 @@ describe("ListPage", () => {
         };
         server.events.on("request:start", countSearches);
         server.use(
-            github.query("ChangeProbe", () => {
-                probes++;
-                // The baseline read with the first load sees one PR; every check after it sees two.
-                const count = probes === 1 ? 1 : 2;
-                return HttpResponse.json({
-                    data: {
-                        mine: { issueCount: count, nodes: [] },
-                        requested: { issueCount: 0, nodes: [] },
-                        reviewed: { issueCount: 0, nodes: [] },
-                    },
-                });
+            // Each read asks for one search per request, all three at once, as GitHub's time limit needs.
+            github.query("ChangeProbe", ({ variables }) => {
+                const data: Record<string, unknown> = {};
+                if (variables.withMine) {
+                    probes++;
+                    // The baseline read with the first load sees one PR; every check after it sees two.
+                    data.mine = { issueCount: probes === 1 ? 1 : 2, nodes: [] };
+                }
+                if (variables.withRequested) data.requested = { issueCount: 0, nodes: [] };
+                if (variables.withReviewed) data.reviewed = { issueCount: 0, nodes: [] };
+                return HttpResponse.json({ data });
             }),
         );
         renderPage();
@@ -511,6 +520,28 @@ describe("ListPage with the GitHub App", () => {
         await loaded();
         expect(auth.refused).toEqual(["ghu_first"]);
         expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+    });
+
+    it("loads the list once, with the app's token, when a pasted one is saved too", async () => {
+        // Both tokens work here, so a refresh started with the pasted one would run to the end.
+        const sentWith: string[] = [];
+        const record = ({ request }: { request: Request }) => {
+            // Answering nothing hands the request on to the handlers above.
+            sentWith.push(`${new URL(request.url).pathname} ${request.headers.get("authorization")}`);
+        };
+        server.use(http.get(`${API}/user`, record), http.get(`${API}/search/issues`, record));
+        sessionStorage.setItem("gh_token", "ghp_test");
+        const auth = new FakeAuthApi();
+        auth.accessToken = "ghu_first";
+        renderPage(auth);
+
+        await loaded();
+        expect(sentWith).toEqual([
+            "/user token ghu_first",
+            "/search/issues token ghu_first",
+            "/search/issues token ghu_first",
+            "/search/issues token ghu_first",
+        ]);
     });
 
     it("falls back to the pasted token once the server can no longer renew the app's", async () => {

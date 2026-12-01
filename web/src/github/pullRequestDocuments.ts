@@ -8,6 +8,16 @@ export const actorFieldsFragment = graphql(`
     }
 `);
 
+export const reactionGroupFragment = graphql(`
+    fragment ReactionGroupFields on ReactionGroup {
+        content
+        viewerHasReacted
+        reactors {
+            totalCount
+        }
+    }
+`);
+
 export const requestedReviewerFragment = graphql(`
     fragment RequestedReviewerFields on RequestedReviewer {
         ... on User {
@@ -56,9 +66,16 @@ export const timelinePageFragment = graphql(`
                 id
                 createdAt
                 url
+                body
                 bodyHTML
                 author {
                     ...ActorFields
+                }
+                viewerCanUpdate
+                viewerCanDelete
+                viewerCanReact
+                reactionGroups {
+                    ...ReactionGroupFields
                 }
             }
             ... on PullRequestReview {
@@ -67,9 +84,15 @@ export const timelinePageFragment = graphql(`
                 submittedAt
                 url
                 state
+                body
                 bodyHTML
                 author {
                     ...ActorFields
+                }
+                viewerCanUpdate
+                viewerCanReact
+                reactionGroups {
+                    ...ReactionGroupFields
                 }
             }
             ... on PullRequestCommit {
@@ -221,14 +244,21 @@ export const reviewThreadDetailPageFragment = graphql(`
             originalLine
             startLine
             originalStartLine
+            diffSide
+            startDiffSide
             subjectType
+            viewerCanReply
+            viewerCanResolve
+            viewerCanUnresolve
             comments(first: 100) {
                 totalCount
                 nodes {
                     id
                     createdAt
                     url
+                    body
                     bodyHTML
+                    state
                     diffHunk
                     author {
                         ...ActorFields
@@ -236,7 +266,94 @@ export const reviewThreadDetailPageFragment = graphql(`
                     pullRequestReview {
                         id
                     }
+                    viewerCanUpdate
+                    viewerCanDelete
+                    viewerCanReact
+                    reactionGroups {
+                        ...ReactionGroupFields
+                    }
                 }
+            }
+        }
+    }
+`);
+
+/** What the merge box and the live check read of the head commit's checks. */
+export const headChecksFragment = graphql(`
+    fragment HeadChecks on PullRequest {
+        headCommit: commits(last: 1) {
+            nodes {
+                commit {
+                    oid
+                    statusCheckRollup {
+                        state
+                        contexts(first: 1) {
+                            checkRunCountsByState {
+                                state
+                                count
+                            }
+                            statusContextCountsByState {
+                                state
+                                count
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+`);
+
+/** What the merge box and the PR's other actions need to know about what the viewer may do. */
+export const pullRequestManageFragment = graphql(`
+    fragment PullRequestManageFields on PullRequest {
+        viewerCanUpdate
+        viewerCanEditFiles
+        viewerCanUpdateBranch
+        viewerCanEnableAutoMerge
+        viewerCanDisableAutoMerge
+        viewerCanClose
+        viewerCanReopen
+        isMergeQueueEnabled
+        baseRepository {
+            mergeCommitAllowed
+            squashMergeAllowed
+            rebaseMergeAllowed
+            viewerDefaultMergeMethod
+        }
+    }
+`);
+
+/** The fields whose change means the open PR should be read again. */
+export const pullRequestProbeFragment = graphql(`
+    fragment PullRequestProbeFields on PullRequest {
+        updatedAt
+        state
+        isDraft
+        headRefOid
+        mergeable
+        mergeStateStatus
+        reviewDecision
+        mergeQueueEntry {
+            position
+        }
+        headCommit: commits(last: 1) {
+            nodes {
+                commit {
+                    statusCheckRollup {
+                        state
+                    }
+                }
+            }
+        }
+    }
+`);
+
+export const pullRequestProbeQuery = graphql(`
+    query PullRequestProbe($owner: String!, $name: String!, $number: Int!) {
+        repository(owner: $owner, name: $name) {
+            pullRequest(number: $number) {
+                ...PullRequestProbeFields
             }
         }
     }
@@ -262,6 +379,7 @@ export const pullRequestDetailQuery = graphql(`
                     ...ActorFields
                 }
                 baseRefName
+                baseRefOid
                 headRefName
                 headRepositoryOwner {
                     login
@@ -269,7 +387,13 @@ export const pullRequestDetailQuery = graphql(`
                 isCrossRepository
                 body
                 bodyHTML
-                mergeable
+                viewerCanReact
+                reactionGroups {
+                    ...ReactionGroupFields
+                }
+                ...PullRequestManageFields
+                ...PullRequestProbeFields
+                ...HeadChecks
                 autoMergeRequest {
                     mergeMethod
                     enabledBy {
@@ -280,9 +404,54 @@ export const pullRequestDetailQuery = graphql(`
                     position
                     state
                 }
+                reviewRequests(first: 50) {
+                    nodes {
+                        requestedReviewer {
+                            ...RequestedReviewerFields
+                        }
+                    }
+                }
+                latestReviews(first: 50) {
+                    nodes {
+                        id
+                        state
+                        submittedAt
+                        author {
+                            ...ActorFields
+                        }
+                    }
+                }
+                closingIssuesReferences(first: 20) {
+                    nodes {
+                        number
+                        title
+                        url
+                        state
+                        repository {
+                            nameWithOwner
+                        }
+                    }
+                }
                 changedFiles
+                additions
+                deletions
                 commits {
                     totalCount
+                }
+                viewerDidAuthor
+                pendingReview: reviews(first: 1, states: [PENDING]) {
+                    nodes {
+                        id
+                        comments {
+                            totalCount
+                        }
+                    }
+                }
+                viewerLatestReview {
+                    submittedAt
+                    commit {
+                        oid
+                    }
                 }
                 reviews(last: 20) {
                     nodes {
@@ -385,6 +554,26 @@ export const pullRequestCommitsQuery = graphql(`
                         commit {
                             ...PullCommitFields
                         }
+                    }
+                }
+            }
+        }
+    }
+`);
+
+/** Which of the PR's files the viewer marked as viewed, which GitHub keeps per user, as on github.com. */
+export const pullRequestViewedFilesQuery = graphql(`
+    query PullRequestViewedFiles($owner: String!, $name: String!, $number: Int!, $after: String) {
+        repository(owner: $owner, name: $name) {
+            pullRequest(number: $number) {
+                files(first: 100, after: $after) {
+                    pageInfo {
+                        hasNextPage
+                        endCursor
+                    }
+                    nodes {
+                        path
+                        viewerViewedState
                     }
                 }
             }

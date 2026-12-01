@@ -43,6 +43,16 @@ describe("fetchStackParents", () => {
         expect(parents.map((pr) => pr.number)).toEqual([8, 7, 6, 5, 4]);
     });
 
+    it("follows a closed PR to its base, returning it for the index to step over", async () => {
+        const { asked, find } = finder([pull(2, "b", "a", { state: "closed" }), pull(1, "a", "main")]);
+        const parents = await fetchStackParents("acme/widgets", [pull(3, "c", "b")], find);
+        expect(parents.map((pr) => [pr.number, pr.state ?? "open"])).toEqual([
+            [2, "closed"],
+            [1, "open"],
+        ]);
+        expect(asked).toEqual(["acme:b", "acme:a"]);
+    });
+
     it("stops at a base with no open PR", async () => {
         const { find } = finder([]);
         expect(await fetchStackParents("acme/widgets", [pull(2, "b", "release-1")], find)).toEqual([]);

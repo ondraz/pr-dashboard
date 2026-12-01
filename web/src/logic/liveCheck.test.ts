@@ -56,6 +56,26 @@ describe("LiveCheck", () => {
         expect(onChange).not.toHaveBeenCalled();
     });
 
+    it("backs off after failed probes, 1, 2, 4 then 8 ticks, and checks every tick again once one answers", async () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        let answer: string | null = null;
+        const probe = vi.fn(async () => {
+            if (answer === null) throw new Error("GitHub gave up");
+            return answer;
+        });
+        const check = new LiveCheck({ probe, busy: () => false, onChange: vi.fn() });
+        const probedAt: number[] = [];
+        for (let tick = 0; tick < 40; tick++) {
+            const before = probe.mock.calls.length;
+            if (tick === 30) answer = "a";
+            await check.check();
+            if (probe.mock.calls.length > before) probedAt.push(tick);
+        }
+        // Fails at 0, 2, 5, 10, 19, 28; answers at 37, then every tick.
+        expect(probedAt).toEqual([0, 2, 5, 10, 19, 28, 37, 38, 39]);
+        warn.mockRestore();
+    });
+
     it("logs a failed probe and keeps going", async () => {
         const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
         const { check, onChange } = setup([]);

@@ -1,4 +1,6 @@
 import { type CopilotVerdict, copilotVerdict, latestCopilotReview, type ReviewLike } from "./copilot.ts";
+import type { RestReview } from "./reviews.ts";
+import type { PullDetail } from "./stacks.ts";
 
 export interface MergeQueueEntry {
     position?: number | null;
@@ -14,6 +16,7 @@ export interface ReviewThreadLike {
             | readonly ({
                   pullRequestReview?: { id: string } | null;
                   author?: { login: string } | null;
+                  state?: string;
               } | null)[]
             | null;
     } | null;
@@ -34,6 +37,14 @@ export interface OutstandingWork {
     threadedReviews: Set<string>;
     copilot: CopilotVerdict | null;
     mergeQueue: MergeQueueEntry | null;
+    isDraft: boolean | null;
+    headSha: string | null;
+    /** Each reviewer's latest approval or change request; null when not read. */
+    verdicts: RestReview[] | null;
+    /** The viewer's own reviews, oldest first; null when not asked for or not read. */
+    viewerReviews: RestReview[] | null;
+    /** What the stack index reads; null when not asked for or not read. */
+    detail: PullDetail | null;
 }
 
 export function emptyOutstandingWork(): OutstandingWork {
@@ -45,6 +56,11 @@ export function emptyOutstandingWork(): OutstandingWork {
         threadedReviews: new Set(),
         copilot: null,
         mergeQueue: null,
+        isDraft: null,
+        headSha: null,
+        verdicts: null,
+        viewerReviews: null,
+        detail: null,
     };
 }
 
@@ -58,6 +74,8 @@ export function tallyThreads(
         if (!thread) continue;
         // A verdict that left comments is settled by them - counted while open, done once resolved.
         const first = thread.comments?.nodes?.[0];
+        // The viewer's pending review is theirs alone until it is submitted, so it owes nobody anything yet.
+        if (first?.state === "PENDING") continue;
         if (first?.pullRequestReview) work.threadedReviews.add(first.pullRequestReview.id);
         if (thread.isResolved) continue;
         work.threads++;

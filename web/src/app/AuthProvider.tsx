@@ -87,9 +87,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         };
     }, [api, adopt]);
 
+    // None until the server has answered: the app's token wins over a pasted one, so handing out the
+    // pasted one first would start a whole refresh that the app's sign-in then starts over.
     const credentials = useMemo<Credentials | null>(
-        () => (app ? { kind: "app", source: app } : pasted ? { kind: "token", token: pasted } : null),
-        [app, pasted],
+        () => (!ready ? null : app ? { kind: "app", source: app } : pasted ? { kind: "token", token: pasted } : null),
+        [ready, app, pasted],
     );
 
     const value = useMemo<Auth>(

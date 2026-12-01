@@ -30,3 +30,53 @@ export function sessionLink(session: PrSession | null | undefined, role: Session
         archived: session.archived,
     };
 }
+
+/** A link that hands Claude a prompt; `carriesPrompt` is false where the prompt has to be pasted. */
+export interface PromptLink {
+    href: string;
+    app: SessionLink["app"];
+    carriesPrompt: boolean;
+}
+
+// The desktop app cuts a longer prompt short, and a URL this long is already unwieldy to hand to the OS.
+export const LINK_PROMPT_LIMIT = 8000;
+
+const fits = (prompt: string) => prompt.length > 0 && prompt.length <= LINK_PROMPT_LIMIT;
+
+/**
+ * Opens `session` for `prompt`. VS Code's link takes the prompt and puts it in the session's box. The
+ * desktop app's link to a session opens it but ignores a prompt (tried: `?q=` leaves the box empty), so
+ * there it has to be pasted.
+ */
+export function resumeLink(
+    session: PrSession,
+    role: SessionRole,
+    prompt: string,
+): (SessionLink & { carriesPrompt: boolean }) | null {
+    const link = sessionLink(session, role);
+    if (!link) return null;
+    if (link.app === "VS Code" && fits(prompt)) {
+        return { ...link, href: `${link.href}&prompt=${encodeURIComponent(prompt)}`, carriesPrompt: true };
+    }
+    return { ...link, carriesPrompt: false };
+}
+
+/**
+ * Starts a new Claude Code session with `prompt`, in the desktop app or in VS Code. The desktop app
+ * opens it in `folder`, the repository's checkout, when one is known; otherwise it asks for a folder.
+ */
+export function newSessionLinks(prompt: string, folder: string | null = null): PromptLink[] {
+    const carriesPrompt = fits(prompt);
+    const desktop = [
+        ...(carriesPrompt ? [`q=${encodeURIComponent(prompt)}`] : []),
+        ...(folder ? [`folder=${encodeURIComponent(folder)}`] : []),
+    ].join("&");
+    return [
+        { app: "Claude", href: `claude://code/new${desktop ? `?${desktop}` : ""}`, carriesPrompt },
+        {
+            app: "VS Code",
+            href: `vscode://anthropic.claude-code/open${carriesPrompt ? `?prompt=${encodeURIComponent(prompt)}` : ""}`,
+            carriesPrompt,
+        },
+    ];
+}

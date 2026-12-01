@@ -2,8 +2,9 @@ import { graphql as mockGraphql } from "msw/graphql";
 import { HttpResponse, http } from "msw/http";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { createGitHubClient, GraphqlError, graphql } from "./client.ts";
-import { RateLimitError, RateLimits } from "./rateLimits.ts";
+import { createGitHubClient, GraphqlError, graphql, mutate, WriteRefused, writeError } from "./client.ts";
+import { RateLimitError, RateLimits, TimedOutError } from "./rateLimits.ts";
+import { addCommentMutation } from "./review.ts";
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
@@ -134,6 +135,99 @@ describe("createGitHubClient", () => {
         expect((error as RateLimitError).resetAt).toBeGreaterThanOrEqual(before + 60_000);
     });
 
+    it("holds every request back after a secondary limit, until it resets", async () => {
+        let sent = 0;
+        server.use(
+            http.get("https://api.github.com/user", () => {
+                sent++;
+                return HttpResponse.json(
+                    { message: "You have exceeded a secondary rate limit" },
+                    { status: 403, headers: { "retry-after": "60" } },
+                );
+            }),
+            http.post("https://api.github.com/graphql", () => {
+                sent++;
+                return HttpResponse.json({ data: {} });
+            }),
+        );
+        const client = createGitHubClient({ token: "t" });
+        await client.request("GET /user").catch(() => {});
+        const again = await client.request("GET /user").catch((e: unknown) => e);
+        const other = await graphql(client, "query { viewer { login } }", {}).catch((e: unknown) => e);
+        expect(again).toBeInstanceOf(RateLimitError);
+        expect(other).toBeInstanceOf(RateLimitError);
+        expect(sent).toBe(1);
+
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(Date.now() + 61_000);
+        try {
+            await graphql(client, "query { viewer { login } }", {});
+            expect(sent).toBe(2);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("holds only the exhausted bucket after a primary limit", async () => {
+        const reset = Math.floor(Date.now() / 1000) + 600;
+        server.use(
+            http.get("https://api.github.com/user", () =>
+                HttpResponse.json(
+                    { message: "API rate limit exceeded" },
+                    { status: 403, headers: { ...limitHeaders(0), "x-ratelimit-reset": String(reset) } },
+                ),
+            ),
+            http.get("https://api.github.com/search/issues", () =>
+                HttpResponse.json({ total_count: 0, incomplete_results: false, items: [] }),
+            ),
+        );
+        const client = createGitHubClient({ token: "t" });
+        await client.request("GET /user").catch(() => {});
+        expect(await client.request("GET /user").catch((e: unknown) => e)).toBeInstanceOf(RateLimitError);
+        const search = await client.request("GET /search/issues", { q: "is:pr" });
+        expect(search.status).toBe(200);
+    });
+
+    it("waits a little after GitHub left a request unanswered, which its secondary limit can do", async () => {
+        let sent = 0;
+        server.use(
+            http.get("https://api.github.com/user", () => {
+                sent++;
+                return HttpResponse.error();
+            }),
+        );
+        const client = createGitHubClient({ token: "t" });
+        const first = await client.request("GET /user").catch((e: unknown) => e);
+        expect(first).toBeInstanceOf(RateLimitError);
+        expect((first as Error).message).toMatch(/did not answer/);
+        expect(await client.request("GET /user").catch((e: unknown) => e)).toBeInstanceOf(RateLimitError);
+        expect(sent).toBe(1);
+    });
+
+    it("holds nothing back after GitHub gave up on a slow request", async () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        let sent = 0;
+        server.use(
+            http.post("https://api.github.com/graphql", () => {
+                sent++;
+                // GitHub stops a query at 10 seconds and answers without CORS headers.
+                vi.setSystemTime(Date.now() + 10_000);
+                return HttpResponse.error();
+            }),
+        );
+        const client = createGitHubClient({ token: "t" });
+        try {
+            const first = await graphql(client, "{ viewer { login } }", {}).catch((e: unknown) => e);
+            expect(first).toBeInstanceOf(TimedOutError);
+            expect(await graphql(client, "{ viewer { login } }", {}).catch((e: unknown) => e)).toBeInstanceOf(
+                TimedOutError,
+            );
+            expect(sent).toBe(2);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it("leaves other errors alone", async () => {
         server.use(
             http.get("https://api.github.com/user", () => HttpResponse.json({ message: "Not Found" }, { status: 404 })),
@@ -186,6 +280,38 @@ describe("graphql", () => {
         const promise = graphql(createGitHubClient({ token: "t" }), "query Viewer { viewer { login } }", {});
         await expect(promise).rejects.toBeInstanceOf(RateLimitError);
         await expect(promise).rejects.toMatchObject({ resource: "graphql", resetAt: 1795770000000 });
+    });
+
+    it("pauses on GraphQL's per-minute limit, which it reports as RATE_LIMIT with points left in the hour", async () => {
+        let sent = 0;
+        server.use(
+            http.post("https://api.github.com/graphql", () => {
+                sent++;
+                return HttpResponse.json(
+                    {
+                        errors: [
+                            {
+                                type: "RATE_LIMIT",
+                                code: "graphql_rate_limit",
+                                message: "API rate limit already exceeded for user ID 1.",
+                            },
+                        ],
+                    },
+                    { headers: limitHeaders(3500, "graphql") },
+                );
+            }),
+        );
+        const client = createGitHubClient({ token: "t" });
+        const before = Date.now();
+        const first = await graphql(client, "query { viewer { login } }", {}).catch((e: unknown) => e);
+        expect(first).toBeInstanceOf(RateLimitError);
+        expect(first).toMatchObject({ resource: "secondary" });
+        expect((first as RateLimitError).resetAt).toBeGreaterThanOrEqual(before + 60_000);
+        expect((first as RateLimitError).resetAt).toBeLessThan(before + 120_000);
+        expect(await graphql(client, "query { viewer { login } }", {}).catch((e: unknown) => e)).toBeInstanceOf(
+            RateLimitError,
+        );
+        expect(sent).toBe(1);
     });
 
     it("never sends a conditional request", async () => {
@@ -244,5 +370,59 @@ describe("createGitHubClient with a token source", () => {
             token: { current: async () => "ghu_revoked", refused: async () => null },
         });
         await expect(client.request("GET /user")).rejects.toMatchObject({ status: 401 });
+    });
+});
+
+describe("writes", () => {
+    it("takes any error from a mutation as a failure, and a FORBIDDEN one as a refusal", async () => {
+        let answer: Record<string, unknown> = {};
+        server.use(http.post("https://api.github.com/graphql", () => HttpResponse.json(answer)));
+        const client = createGitHubClient({ token: "ghu_test" });
+        const variables = { subjectId: "PR_1", body: "Hi" };
+
+        answer = { data: { addComment: { commentEdge: { node: { id: "IC_1" } } } } };
+        await expect(mutate(client, addCommentMutation, variables)).resolves.toEqual(answer.data);
+
+        answer = {
+            data: { addComment: null },
+            errors: [{ type: "FORBIDDEN", message: "Resource not accessible by integration" }],
+        };
+        const refused = await mutate(client, addCommentMutation, variables).catch((error: unknown) => error);
+        expect(refused).toBeInstanceOf(WriteRefused);
+        expect((refused as Error).message).toBe("Resource not accessible by integration");
+
+        answer = { data: { addComment: null }, errors: [{ type: "UNPROCESSABLE", message: "Body is too long" }] };
+        const failed = await mutate(client, addCommentMutation, variables).catch((error: unknown) => error);
+        expect(failed).toBeInstanceOf(GraphqlError);
+        expect((failed as Error).message).toBe("Body is too long");
+    });
+
+    it("tells a REST 403 refusal apart from a rate limit", async () => {
+        server.use(
+            http.post("https://api.github.com/repos/acme/widgets/issues/1/comments", ({ request }) =>
+                request.headers.get("x-limit") === "yes"
+                    ? HttpResponse.json(
+                          { message: "API rate limit exceeded" },
+                          { status: 403, headers: limitHeaders(0) },
+                      )
+                    : HttpResponse.json({ message: "Resource not accessible by integration" }, { status: 403 }),
+            ),
+        );
+        const client = createGitHubClient({ token: "ghu_test" });
+        const post = (limited: boolean) =>
+            client
+                .request("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+                    owner: "acme",
+                    repo: "widgets",
+                    issue_number: 1,
+                    body: "Hi",
+                    headers: limited ? { "x-limit": "yes" } : {},
+                })
+                .catch((error: unknown) => writeError(error));
+
+        const refused = await post(false);
+        expect(refused).toBeInstanceOf(WriteRefused);
+        expect((refused as Error).message).toBe("Resource not accessible by integration");
+        expect(await post(true)).toBeInstanceOf(RateLimitError);
     });
 });

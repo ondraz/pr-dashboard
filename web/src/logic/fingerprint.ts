@@ -6,8 +6,8 @@ export interface ProbeNode {
     id?: string;
     updatedAt?: string;
     headRefOid?: string;
+    /** Read for the viewer's own PRs only, the one tab that shows conflicts. */
     mergeable?: string;
-    reviewDecision?: string | null;
     isDraft?: boolean;
     mergeQueueEntry?: { position: number } | null;
 }
@@ -23,7 +23,7 @@ const SEARCHES: readonly SearchName[] = ["mine", "requested", "reviewed"];
 
 /**
  * Everything a refresh would show differently: which PRs each tab holds, and per PR its last update
- * (comments, reviews, pushes), head, mergeability, review decision, draft state and merge-queue
+ * (comments, reviews and their dismissal, pushes), head, mergeability, draft state and merge-queue
  * position. Two reads are equal exactly when nothing on the list changed.
  */
 export class ChangeFingerprint {
@@ -45,7 +45,6 @@ export class ChangeFingerprint {
                             node.updatedAt,
                             node.headRefOid,
                             this.#knownMergeable.get(node.id) ?? "UNKNOWN",
-                            node.reviewDecision,
                             node.isDraft,
                             node.mergeQueueEntry ? node.mergeQueueEntry.position : null,
                         ];
@@ -55,4 +54,36 @@ export class ChangeFingerprint {
             }),
         );
     }
+}
+
+/** The fields of one PR its live check reads. */
+export interface PrProbe {
+    updatedAt: string;
+    state: string;
+    isDraft: boolean;
+    headRefOid: string;
+    mergeable: string;
+    mergeStateStatus: string;
+    reviewDecision: string | null;
+    mergeQueueEntry?: { position: number } | null;
+    headCommit: { nodes?: readonly ({ commit: { statusCheckRollup: { state: string } | null } } | null)[] | null };
+}
+
+/**
+ * Everything that changes what an open PR's page shows. `updatedAt` moves with comments, reviews,
+ * pushes and edits, but not when a check finishes or GitHub works out mergeability, so those count
+ * on their own.
+ */
+export function prFingerprint(pr: PrProbe): string {
+    return JSON.stringify([
+        pr.updatedAt,
+        pr.state,
+        pr.isDraft,
+        pr.headRefOid,
+        pr.mergeable,
+        pr.mergeStateStatus,
+        pr.reviewDecision,
+        pr.mergeQueueEntry?.position ?? null,
+        pr.headCommit.nodes?.[0]?.commit.statusCheckRollup?.state ?? null,
+    ]);
 }
