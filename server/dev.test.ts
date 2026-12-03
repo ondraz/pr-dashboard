@@ -22,7 +22,7 @@ describe("createDevServer", () => {
             createApp({
                 sessions,
                 auth: new AuthService({
-                    clientId: null,
+                    app: null,
                     store: new TokenStore(join(tmpdir(), "pr-dashboard-unused.json")),
                 }),
                 webRoot: null,

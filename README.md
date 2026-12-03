@@ -293,7 +293,9 @@ flow, keeps the refresh token in `~/.config/pr-dashboard/auth.json` (readable on
 which expires after 8 hours. The page holds it in memory, asks the server for it on every load,
 and asks again shortly before it expires or when GitHub answers 401; the server refreshes it from
 the refresh token, which lasts six months and is renewed by every refresh, so you sign in again
-only after six months without using the dashboard. **Sign out** deletes the file. GitHub keeps the
+only after six months without using the dashboard. GitHub refreshes a token only with the app's
+client secret, so without one configured you sign in again each time the access token expires.
+**Sign out** deletes the file. GitHub keeps the
 authorization until you revoke it under
 [Settings > Applications > Authorized GitHub Apps](https://github.com/settings/apps/authorizations).
 
@@ -317,17 +319,20 @@ saved token loads the list, the sign-in form stays hidden, so to move from a tok
 5. Under **Where can this GitHub App be installed?**, pick **Only on this account**, then
    **Create GitHub App**
 6. Under **Install App**, install it on the organization and choose the repositories to include
-7. Share the **Client ID** from the app's **General** page. It is not a secret, and the app needs
-   no client secret or private key: the device flow works without one
+7. Share the **Client ID** from the app's **General** page. It is not a secret
+8. Under **Client secrets** on the same page, click **Generate a new client secret** and share it
+   privately: the server needs it to refresh the 8-hour access token. The app needs no private key
 
-**Configuring it** on each machine: put the client id in `config.local.json` at the root of this
-repository (gitignored), or in `PR_DASHBOARD_CLIENT_ID`, which wins, and restart the server.
+**Configuring it** on each machine: put the client id and secret in `config.local.json` at the
+root of this repository (gitignored; `chmod 600` it), or in `PR_DASHBOARD_CLIENT_ID` and
+`PR_DASHBOARD_CLIENT_SECRET`, which win, and restart the server.
 
 ```json
-{ "githubAppClientId": "Iv23li..." }
+{ "githubAppClientId": "Iv23li...", "githubAppClientSecret": "..." }
 ```
 
-Without a client id the page offers only the token below.
+Without a client id the page offers only the token below. Without the secret, signing in works but
+lasts only until the access token expires.
 
 ### Fine-grained token (read-only fallback)
 

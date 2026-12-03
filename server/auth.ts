@@ -1,5 +1,6 @@
 import { type Context, Hono } from "hono";
 import type { AuthErrorPayload, DeviceCodePayload, PollPayload, TokenPayload, TokenRequest } from "../shared/auth.ts";
+import type { GitHubAppConfig } from "./config.ts";
 import { type DeviceCode, GitHubOAuth, type GrantedTokens, OAuthError } from "./oauth.ts";
 import type { StoredTokens, TokenStore } from "./tokenStore.ts";
 
@@ -22,10 +23,10 @@ interface PendingSignIn extends DeviceCode {
 }
 
 export interface AuthServiceOptions {
-    /** The GitHub App's client id, or null when none is configured and only a pasted token works. */
-    clientId: string | null;
+    /** The GitHub App, or null when none is configured and only a pasted token works. */
+    app: GitHubAppConfig | null;
     store: TokenStore;
-    /** Defaults to GitHub's own endpoints for `clientId`. */
+    /** Defaults to GitHub's own endpoints for `app`. */
     oauth?: GitHubOAuth;
     now?: () => number;
 }
@@ -42,16 +43,17 @@ export class AuthService {
     private pending: PendingSignIn | null = null;
     private queue: Promise<unknown> = Promise.resolve();
 
-    constructor({ clientId, store, oauth, now = Date.now }: AuthServiceOptions) {
-        this.clientId = clientId;
+    constructor({ app, store, oauth, now = Date.now }: AuthServiceOptions) {
+        this.clientId = app?.clientId ?? null;
         this.store = store;
         this.now = now;
-        this.oauth = oauth ?? (clientId ? new GitHubOAuth(clientId, { now }) : null);
+        this.oauth = oauth ?? (app ? new GitHubOAuth(app.clientId, { clientSecret: app.clientSecret, now }) : null);
     }
 
     /**
      * The access token, refreshed first when it is about to expire or GitHub refused it. Signed out
-     * when there is none, or GitHub no longer takes the refresh token.
+     * when there is none, or it cannot be refreshed: GitHub no longer takes the refresh token, or no
+     * client secret is configured to refresh it with.
      */
     token(refused?: string): Promise<TokenPayload> {
         return this.exclusive(async () => {
@@ -64,6 +66,11 @@ export class AuthService {
                 return signedIn(stored);
             }
             if (stored.refreshTokenExpiresAt <= now) return this.forget();
+            if (!oauth.canRefresh) {
+                return stored.accessToken !== refused && stored.accessTokenExpiresAt > now
+                    ? signedIn(stored)
+                    : this.forget();
+            }
             // Refresh tokens are single use, so two refreshes at once would sign the user out;
             // `exclusive` runs one at a time.
             let tokens: GrantedTokens;

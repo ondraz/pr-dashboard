@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { createApp, createHttpServer } from "./app.ts";
 import { AuthService } from "./auth.ts";
-import { authFilePath, readClientId, sessionDirs } from "./config.ts";
+import { authFilePath, readGitHubApp, sessionDirs } from "./config.ts";
 import { createDevServer } from "./dev.ts";
 import { SessionIndex } from "./sessions.ts";
 import { TokenStore } from "./tokenStore.ts";
@@ -15,7 +15,8 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 const dev = process.argv.includes("--dev");
 const dirs = sessionDirs();
 const sessions = new SessionIndex(dirs.desktop, dirs.projects);
-const auth = new AuthService({ clientId: readClientId(), store: new TokenStore(authFilePath()) });
+const app = readGitHubApp();
+const auth = new AuthService({ app, store: new TokenStore(authFilePath()) });
 
 const server = dev
     ? await createDevServer(createApp({ sessions, auth, webRoot: null }))
@@ -23,5 +24,6 @@ const server = dev
 
 server.listen(port, "127.0.0.1", () => {
     console.log(`Serving the dashboard${dev ? " with Vite" : ""} on http://localhost:${port}/`);
-    if (!auth.clientId) console.log("No GitHub App client id is configured: signing in takes a pasted token");
+    if (!app) console.log("No GitHub App client id is configured: signing in takes a pasted token");
+    else if (!app.clientSecret) console.log("No GitHub App client secret is configured: sign in again every 8 hours");
 });
