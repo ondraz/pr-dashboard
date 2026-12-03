@@ -117,7 +117,7 @@ export function reviewThread(
             nodes: comments.map((comment, n) => ({
                 id: `${id}_c${n}`,
                 createdAt: "2026-11-25T11:00:00Z",
-                url: `https://github.com/acme/widgets/pull/12#discussion_r${n}`,
+                url: `https://github.com/acme/widgets/pull/12#discussion_r${id}_${n}`,
                 body: comment.bodyHTML.replace(/<[^>]+>/g, ""),
                 bodyHTML: comment.bodyHTML,
                 state: comment.pending ? "PENDING" : "SUBMITTED",

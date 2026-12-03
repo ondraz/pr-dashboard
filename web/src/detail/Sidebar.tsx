@@ -20,6 +20,7 @@ import { usePrListContext } from "./listContext.ts";
 import { MergeBox } from "./MergeBox.tsx";
 import { Picker } from "./Picker.tsx";
 import { useOpenPr } from "./PrContext.tsx";
+import { reveal } from "./reveal.ts";
 import { usePullRequestChecks, usePullRequestStack } from "./usePullRequest.ts";
 import { usePrWrite } from "./useWrite.ts";
 
@@ -65,12 +66,7 @@ function useRevealInConversation(route: PrRoute) {
         const show = () => {
             const target = document.getElementById(conversationAnchor(nodeId));
             if (!target) return false;
-            if (target instanceof HTMLDetailsElement) target.open = true;
-            target.scrollIntoView({ block: "center" });
-            target.querySelector<HTMLElement>(":scope > summary")?.focus({ preventScroll: true });
-            target.classList.remove("revealed");
-            void target.offsetWidth;
-            target.classList.add("revealed");
+            reveal(target);
             return true;
         };
         if (matchRoute({ to: "/$owner/$repo/pull/$number", params: route }) && show()) return;

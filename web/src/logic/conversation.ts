@@ -181,6 +181,17 @@ export function commentExcerpt(body: string, length = 140): string {
 /** The DOM id of a thread or a review in the Conversation tab, which the side panel jumps to. */
 export const conversationAnchor = (nodeId: string) => `conversation-${nodeId}`;
 
+const COMMENT_FRAGMENT = /#((?:issuecomment-|discussion_r|pullrequestreview-)\w+)$/;
+
+/**
+ * The fragment GitHub gives a comment, review or review comment in its URL (`issuecomment-123`,
+ * `pullrequestreview-123`, `discussion_r123`), which is also its DOM id in the Conversation tab, so a link
+ * to it reads the same here as on GitHub. Null for a URL that names no comment.
+ */
+export function commentAnchor(url: string | null | undefined): string | null {
+    return (url && COMMENT_FRAGMENT.exec(url)?.[1]) || null;
+}
+
 /** The last lines of a thread's diff hunk, the part its comment is about, as GitHub shows them. */
 export function hunkTail(diffHunk: string, lines = 4): { text: string; kind: "add" | "del" | "context" }[] {
     return diffHunk

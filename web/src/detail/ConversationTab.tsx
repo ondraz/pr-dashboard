@@ -1,5 +1,5 @@
-import { Link } from "@tanstack/react-router";
-import { type ReactNode, useMemo, useState } from "react";
+import { Link, useLocation } from "@tanstack/react-router";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useKeys } from "../app/keys.ts";
 import { useWriteAccess } from "../app/writeAccess.tsx";
 import type { ReviewThread } from "../github/pullRequest.ts";
@@ -9,6 +9,7 @@ import {
     buildConversation,
     type CommitNode,
     type ConversationItem,
+    commentAnchor,
     conversationAnchor,
     type EventNode,
     itemMoments,
@@ -24,12 +25,13 @@ import { CommentBody } from "./CommentBody.tsx";
 import { NewTag, useIsNew } from "./NewTag.tsx";
 import { PrComment } from "./PrComment.tsx";
 import { useOpenPr } from "./PrContext.tsx";
+import { reveal } from "./reveal.ts";
 import { stepThread, Thread, When, Who } from "./Thread.tsx";
 import { usePullRequestCommits } from "./usePullRequest.ts";
 
-function Card({ header, children }: { header: ReactNode; children: ReactNode }) {
+function Card({ id, header, children }: { id?: string; header: ReactNode; children: ReactNode }) {
     return (
-        <div className="timeline-card">
+        <div id={id} className="timeline-card">
             <div className="timeline-card-header">{header}</div>
             <div className="timeline-card-body">{children}</div>
         </div>
@@ -47,17 +49,19 @@ function Review({ review, threads }: { review: ReviewNode; threads: ReviewThread
     const at = review.submittedAt ?? review.createdAt;
     return (
         <div id={conversationAnchor(review.id)} className={`timeline-review review-${review.state.toLowerCase()}`}>
-            <div className="timeline-event">
-                <Who actor={review.author} /> {verb} <When at={at} href={review.url} />
-                <NewTag at={at} author={review.author?.login} />
-            </div>
-            {review.bodyHTML.trim() && (
-                <div className="timeline-card">
-                    <div className="timeline-card-body">
-                        <CommentBody kind="review" comment={review} />
-                    </div>
+            <div id={commentAnchor(review.url) ?? undefined} className="review-summary">
+                <div className="timeline-event">
+                    <Who actor={review.author} /> {verb} <When at={at} href={review.url} />
+                    <NewTag at={at} author={review.author?.login} />
                 </div>
-            )}
+                {review.bodyHTML.trim() && (
+                    <div className="timeline-card">
+                        <div className="timeline-card-body">
+                            <CommentBody kind="review" comment={review} />
+                        </div>
+                    </div>
+                )}
+            </div>
             {threads.map((thread) => (
                 <Thread key={thread.id} thread={thread} />
             ))}
@@ -179,6 +183,7 @@ function Item({ item, route }: { item: ConversationItem; route: PrRoute }) {
         case "comment":
             return (
                 <Card
+                    id={commentAnchor(item.comment.url) ?? undefined}
                     header={
                         <>
                             <Who actor={item.comment.author} /> commented{" "}
@@ -251,6 +256,24 @@ function NewSince({ items }: { items: readonly ConversationItem[] }) {
     );
 }
 
+/**
+ * Brings the comment the location's hash names into view once it is drawn, as GitHub does for a link to one,
+ * showing all the activity first when the narrowed list leaves it out. Each hash is brought up once, so a
+ * refresh leaves the reader where they scrolled to.
+ */
+function useRevealHash(drawn: unknown, narrowed: boolean, showAll: () => void) {
+    const hash = useLocation({ select: (location) => location.hash });
+    const shown = useRef<string | null>(null);
+    useEffect(() => {
+        if (!hash || shown.current === hash || !commentAnchor(`#${hash}`) || !drawn) return;
+        const target = document.getElementById(hash);
+        if (target) {
+            shown.current = hash;
+            reveal(target);
+        } else if (narrowed) showAll();
+    }, [hash, drawn, narrowed, showAll]);
+}
+
 /** The description, then everything that happened on the PR, newest last. */
 export function ConversationTab() {
     const { route, detail } = useOpenPr();
@@ -263,11 +286,13 @@ export function ConversationTab() {
     );
     const summary = useMemo(() => prUnresolvedSummary(threads, pr.reviews?.nodes ?? []), [threads, pr.reviews]);
     const [shown, setShown] = useState<Shown>("all");
+    const showAll = useCallback(() => setShown("all"), []);
     const visible = useMemo(
         () => (shown === "all" ? items : unresolvedOnly(items, summary.copilotVerdict?.id ?? null)),
         [shown, items, summary.copilotVerdict],
     );
     const { canWrite } = useWriteAccess(route);
+    useRevealHash(visible, shown === "unresolved", showAll);
     useKeys({
         n: () => stepThread(".conversation", 1),
         p: () => stepThread(".conversation", -1),

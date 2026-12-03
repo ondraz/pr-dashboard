@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { pullCommit, reviewThread, timeline } from "../github/prFixtures.ts";
 import {
     buildConversation,
+    commentAnchor,
     commentExcerpt,
     hunkTail,
     openThreads,
@@ -178,5 +179,20 @@ describe("the side panel's unresolved list", () => {
         expect(commentExcerpt("> Pass `chart_file_store` to _build_deps in agent_cli.py, _please_.")).toBe(
             "Pass chart_file_store to build_deps in agent_cli.py, please.",
         );
+    });
+});
+
+describe("commentAnchor", () => {
+    it("takes the fragment GitHub names a comment, review or review comment by", () => {
+        const pr = "https://github.com/acme/widgets/pull/12";
+        expect(commentAnchor(`${pr}#issuecomment-41`)).toBe("issuecomment-41");
+        expect(commentAnchor(`${pr}#pullrequestreview-7`)).toBe("pullrequestreview-7");
+        expect(commentAnchor(`${pr}#discussion_r3`)).toBe("discussion_r3");
+    });
+
+    it("finds none in a URL that names no comment", () => {
+        expect(commentAnchor("https://github.com/acme/widgets/pull/12")).toBeNull();
+        expect(commentAnchor("https://github.com/acme/widgets/pull/12#files")).toBeNull();
+        expect(commentAnchor(undefined)).toBeNull();
     });
 });

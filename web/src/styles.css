@@ -1298,19 +1298,69 @@ code.branch {
     text-decoration: underline;
 }
 
+/* Beside a comment's time: copy the link to it, open it on GitHub. Faint until the comment is pointed at. */
+.comment-links {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    opacity: 0;
+    transition: opacity 0.12s;
+}
+:is(.timeline-card-header, .timeline-event, .thread-comment-header):is(:hover, :focus-within) .comment-links,
+.comment-links:has(.comment-links-note) {
+    opacity: 1;
+}
+@media (hover: none) {
+    .comment-links {
+        opacity: 1;
+    }
+}
+.icon-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+}
+.icon-link:hover,
+.icon-link:focus-visible {
+    background: var(--color-bg-secondary);
+    color: var(--color-text);
+}
+.icon-link svg {
+    width: 14px;
+    height: 14px;
+}
+.comment-links-note {
+    font-size: 12px;
+    color: var(--color-text-secondary);
+    margin-left: 4px;
+}
+
 .timeline-review {
     display: flex;
     flex-direction: column;
     gap: 8px;
 }
-.timeline-review > .timeline-card,
+.review-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.review-summary > .timeline-card,
 .timeline-review > .thread {
     margin-left: 32px;
 }
-.review-approved > .timeline-event .who {
+.review-approved .review-summary > .timeline-event .who {
     color: var(--color-open);
 }
-.review-changes_requested > .timeline-event .who {
+.review-changes_requested .review-summary > .timeline-event .who {
     color: var(--color-closed);
 }
 
@@ -3396,15 +3446,16 @@ details.activity-row[open] > .commit-list {
     gap: 8px;
     margin-left: 0;
 }
-.activity .timeline-review > .timeline-event {
+.activity .timeline-review > .timeline-event,
+.activity .review-summary > .timeline-event {
     font-size: 15px;
 }
-.activity .timeline-review > .timeline-card {
+.activity .review-summary > .timeline-card {
     border: none;
     border-radius: 0;
     margin: 0;
 }
-.activity .timeline-review > .timeline-card > .timeline-card-body {
+.activity .review-summary > .timeline-card > .timeline-card-body {
     padding: 0;
 }
 .activity .timeline-review > .thread {

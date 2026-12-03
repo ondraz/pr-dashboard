@@ -418,6 +418,46 @@ describe("PR page", () => {
         expect(document.activeElement).toBe(target.querySelector("summary"));
     });
 
+    it("links every comment and review here, as GitHub names it, with a copy of the link and the way to GitHub", async () => {
+        const writeText = vi.fn(async (_text: string) => {});
+        Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+        open("/acme/widgets/pull/12");
+        await heading();
+        const comment = screen.getByText("Looks close.").closest(".timeline-card") as HTMLElement;
+        expect(comment.id).toBe("issuecomment-IC_1");
+        const time = within(comment).getByTitle("Link to this comment");
+        expect(time.getAttribute("href")).toBe("/acme/widgets/pull/12#issuecomment-IC_1");
+        expect(time.getAttribute("target")).toBeNull();
+        const onGitHub = within(comment).getByRole("link", { name: "Open this comment on GitHub" });
+        expect(onGitHub.getAttribute("href")).toBe(`${PR_URL}#issuecomment-IC_1`);
+        expect(onGitHub.getAttribute("target")).toBe("_blank");
+
+        fireEvent.click(within(comment).getByRole("button", { name: "Copy link to this comment" }));
+        expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/acme/widgets/pull/12#issuecomment-IC_1`);
+        expect(await within(comment).findByRole("status")).toHaveProperty("textContent", "Link copied");
+
+        // A review and each reply in a thread carry theirs too.
+        expect(document.getElementById("pullrequestreview-PRR_1")?.textContent).toContain("A few things.");
+        expect(document.getElementById("discussion_rT_1_1")?.textContent).toContain("It meshes.");
+    });
+
+    it("opens at the comment a link names, unfolding the resolved thread it sits in", async () => {
+        const scrolled: Element[] = [];
+        Element.prototype.scrollIntoView = function (this: Element) {
+            scrolled.push(this);
+        };
+        open("/acme/widgets/pull/12#discussion_rT_2_0");
+        await heading();
+        const target = await waitFor(() => {
+            const found = document.getElementById("discussion_rT_2_0");
+            if (!found || !scrolled.includes(found)) throw new Error("not revealed yet");
+            return found;
+        });
+        expect(target.textContent).toContain("Typo.");
+        expect(target.classList.contains("revealed")).toBe(true);
+        expect((target.closest("details.thread") as HTMLDetailsElement).open).toBe(true);
+    });
+
     it("shows the stack the PR sits in, each member opening here", async () => {
         const { router } = open("/acme/widgets/pull/12");
         await heading();

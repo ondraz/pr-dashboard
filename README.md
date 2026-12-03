@@ -72,7 +72,11 @@ within 90 days.
   draft state, closing and merging. Bodies are the HTML GitHub rendered from the Markdown, run
   through DOMPurify once more before they reach the page. **Unresolved** narrows it to what is still
   open: the reviews with unresolved threads, just those threads, and Copilot's verdict when it counts
-  as unresolved, the same number as the header's badge; **Everything** brings the rest back. At the bottom, the merge box: the review
+  as unresolved, the same number as the header's badge; **Everything** brings the rest back. Each comment, review
+  and reply in a thread links to itself from its time, under the same `#issuecomment-…`, `#pullrequestreview-…`
+  or `#discussion_r…` GitHub gives it, so a GitHub link to a comment opens at that comment here, its resolved
+  thread unfolded, and back; beside the time, pointing at the comment shows buttons that copy that link and
+  open the comment on GitHub. At the bottom, the merge box: the review
   decision, the checks on the head commit counted by outcome (opening the Checks tab), whether the branch merges cleanly
   (conflicts, out of date, blocked by the base branch's rules, still being worked out), and
   auto-merge or the PR's place in the merge queue, with the actions that land it (see
