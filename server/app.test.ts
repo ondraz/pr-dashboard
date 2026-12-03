@@ -28,7 +28,7 @@ writeFileSync(join(WEB_ROOT, "assets", "index-abc123.js"), "console.log('app');"
 writeFileSync(join(WEB_ROOT, "favicon.svg"), "<svg></svg>");
 afterAll(() => rmSync(WEB_ROOT, { recursive: true, force: true }));
 
-const auth = new AuthService({ clientId: null, store: new TokenStore(join(tmpdir(), "pr-dashboard-unused.json")) });
+const auth = new AuthService({ app: null, store: new TokenStore(join(tmpdir(), "pr-dashboard-unused.json")) });
 const app = createApp({ sessions, auth, webRoot: WEB_ROOT });
 
 function get(path: string, host: string | null = "localhost:6789", init: RequestInit = {}): Promise<Response> {

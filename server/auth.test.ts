@@ -3,12 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AuthService, authRoutes, isOwnRequest, REFRESH_MARGIN_MS } from "./auth.ts";
-import { authFilePath, readClientId, sessionDirs } from "./config.ts";
+import { authFilePath, readGitHubApp, sessionDirs } from "./config.ts";
 import { GitHubOAuth, OAuthError } from "./oauth.ts";
 import { CLI_PROJECTS_DIR, DESKTOP_SESSIONS_DIR } from "./sessions.ts";
 import { type StoredTokens, TokenStore } from "./tokenStore.ts";
 
 const CLIENT_ID = "Iv23liFAKECLIENTID";
+const CLIENT_SECRET = "fake-client-secret";
 const T0 = Date.parse("2026-11-27T09:00:00Z");
 const HOUR = 3_600_000;
 
@@ -68,9 +69,16 @@ let now: number;
 let github: FakeGitHub;
 let store: TokenStore;
 
-function service(clientId: string | null = CLIENT_ID): AuthService {
-    const oauth = clientId ? new GitHubOAuth(clientId, { fetch: github.fetch, now: () => now }) : undefined;
-    return new AuthService({ clientId, store, oauth, now: () => now });
+function service(
+    app: { clientId: string; clientSecret: string | null } | null = {
+        clientId: CLIENT_ID,
+        clientSecret: CLIENT_SECRET,
+    },
+): AuthService {
+    const oauth = app
+        ? new GitHubOAuth(app.clientId, { clientSecret: app.clientSecret, fetch: github.fetch, now: () => now })
+        : undefined;
+    return new AuthService({ app, store, oauth, now: () => now });
 }
 
 function stored(overrides: Partial<StoredTokens> = {}): StoredTokens {
@@ -208,7 +216,12 @@ describe("AuthService token", () => {
             "ghu_access1",
         ]);
         expect(github.callsTo(TOKEN).map((params) => Object.fromEntries(params))).toEqual([
-            { client_id: CLIENT_ID, grant_type: "refresh_token", refresh_token: "ghr_refresh0" },
+            {
+                client_id: CLIENT_ID,
+                client_secret: CLIENT_SECRET,
+                grant_type: "refresh_token",
+                refresh_token: "ghr_refresh0",
+            },
         ]);
         expect(await store.read()).toMatchObject({ refreshToken: "ghr_refresh1", accessToken: "ghu_access1" });
     });
@@ -227,6 +240,32 @@ describe("AuthService token", () => {
         github.reply(TOKEN, { error: "bad_refresh_token", error_description: "The refresh token passed is incorrect" });
         expect(await service().token()).toEqual({ status: "signed-out", configured: true });
         expect(await store.read()).toBeNull();
+    });
+
+    it("without a client secret, hands out the token until it expires, then signs out", async () => {
+        const auth = service({ clientId: CLIENT_ID, clientSecret: null });
+        await store.write(stored({ accessTokenExpiresAt: now + REFRESH_MARGIN_MS - 1 }));
+        expect(await auth.token()).toMatchObject({ status: "signed-in", accessToken: "ghu_access0" });
+        now += REFRESH_MARGIN_MS;
+        expect(await auth.token()).toEqual({ status: "signed-out", configured: true });
+        expect(github.calls).toHaveLength(0);
+        expect(await store.read()).toBeNull();
+    });
+
+    it("without a client secret, signs out when GitHub refuses the token", async () => {
+        await store.write(stored());
+        expect(await service({ clientId: CLIENT_ID, clientSecret: null }).token("ghu_access0")).toEqual({
+            status: "signed-out",
+            configured: true,
+        });
+        expect(github.calls).toHaveLength(0);
+    });
+
+    it("keeps the tokens and says so when GitHub refuses the client secret", async () => {
+        await store.write(stored({ accessTokenExpiresAt: now }));
+        github.reply(TOKEN, { error: "incorrect_client_credentials" });
+        await expect(service().token()).rejects.toThrow("GitHub refused the configured client id or client secret");
+        expect(await store.read()).toMatchObject({ refreshToken: "ghr_refresh0" });
     });
 
     it("signs out without asking when the refresh token has expired", async () => {
@@ -353,10 +392,11 @@ describe("isOwnRequest", () => {
 });
 
 describe("OAuthError", () => {
-    it("explains an unknown client id", () => {
-        for (const code of ["incorrect_client_credentials", "Not Found"]) {
-            expect(new OAuthError(code, "").message).toBe("GitHub does not know the configured client id");
-        }
+    it("explains an unknown client id and refused credentials", () => {
+        expect(new OAuthError("Not Found", "").message).toBe("GitHub does not know the configured client id");
+        expect(new OAuthError("incorrect_client_credentials", "").message).toBe(
+            "GitHub refused the configured client id or client secret",
+        );
         expect(new OAuthError("unsupported_grant_type", "Bad grant").message).toBe(
             "Bad grant (unsupported_grant_type)",
         );
@@ -383,18 +423,27 @@ describe("TokenStore", () => {
 });
 
 describe("config", () => {
-    it("takes the client id from the environment first, then the local config file", () => {
+    it("takes the app from the environment first, then the local config file", () => {
         const file = join(dir, "config.local.json");
-        expect(readClientId({}, file)).toBeNull();
+        expect(readGitHubApp({}, file)).toBeNull();
         writeFileSync(file, JSON.stringify({ githubAppClientId: " Iv23liFROMFILE " }));
-        expect(readClientId({}, file)).toBe("Iv23liFROMFILE");
-        expect(readClientId({ PR_DASHBOARD_CLIENT_ID: "Iv23liFROMENV" }, file)).toBe("Iv23liFROMENV");
-        writeFileSync(file, JSON.stringify({}));
-        expect(readClientId({}, file)).toBeNull();
+        expect(readGitHubApp({}, file)).toEqual({ clientId: "Iv23liFROMFILE", clientSecret: null });
+        writeFileSync(
+            file,
+            JSON.stringify({ githubAppClientId: "Iv23liFROMFILE", githubAppClientSecret: "file-secret" }),
+        );
+        expect(readGitHubApp({}, file)).toEqual({ clientId: "Iv23liFROMFILE", clientSecret: "file-secret" });
+        expect(
+            readGitHubApp({ PR_DASHBOARD_CLIENT_ID: "Iv23liFROMENV", PR_DASHBOARD_CLIENT_SECRET: "env-secret" }, file),
+        ).toEqual({ clientId: "Iv23liFROMENV", clientSecret: "env-secret" });
+        writeFileSync(file, JSON.stringify({ githubAppClientSecret: "file-secret" }));
+        expect(readGitHubApp({}, file)).toBeNull();
         writeFileSync(file, JSON.stringify({ githubAppClientId: 42 }));
-        expect(() => readClientId({}, file)).toThrow(/githubAppClientId must be a non-empty string/);
+        expect(() => readGitHubApp({}, file)).toThrow(/githubAppClientId must be a non-empty string/);
+        writeFileSync(file, JSON.stringify({ githubAppClientId: "Iv23liFROMFILE", githubAppClientSecret: "" }));
+        expect(() => readGitHubApp({}, file)).toThrow(/githubAppClientSecret must be a non-empty string/);
         writeFileSync(file, "{ githubAppClientId: ");
-        expect(() => readClientId({}, file)).toThrow(file);
+        expect(() => readGitHubApp({}, file)).toThrow(file);
     });
 
     it("keeps the tokens under the user's config directory", () => {

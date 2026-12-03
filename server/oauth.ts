@@ -37,8 +37,9 @@ export class OAuthError extends Error {
     private static explain(code: string, description: string): string {
         if (code === "device_flow_disabled") return "The GitHub App does not have the device flow enabled";
         // GitHub answers a client id it has never seen with a 404 and this as the error.
-        if (code === "incorrect_client_credentials" || code === "Not Found") {
-            return "GitHub does not know the configured client id";
+        if (code === "Not Found") return "GitHub does not know the configured client id";
+        if (code === "incorrect_client_credentials") {
+            return "GitHub refused the configured client id or client secret";
         }
         return description ? `${description} (${code})` : `GitHub refused the request (${code})`;
     }
@@ -46,17 +47,26 @@ export class OAuthError extends Error {
 
 /**
  * GitHub's sign-in endpoints for one GitHub App, which browser JavaScript cannot call. The device
- * flow needs no client secret, neither to sign in nor to refresh, so none is configured anywhere.
+ * flow signs in without the client secret, but GitHub refreshes a token only with it.
  */
 export class GitHubOAuth {
     private readonly clientId: string;
+    private readonly clientSecret: string | null;
     private readonly fetch: typeof fetch;
     private readonly now: () => number;
 
-    constructor(clientId: string, options: { fetch?: typeof fetch; now?: () => number } = {}) {
+    constructor(
+        clientId: string,
+        options: { clientSecret?: string | null; fetch?: typeof fetch; now?: () => number } = {},
+    ) {
         this.clientId = clientId;
+        this.clientSecret = options.clientSecret ?? null;
         this.fetch = options.fetch ?? globalThis.fetch;
         this.now = options.now ?? Date.now;
+    }
+
+    get canRefresh(): boolean {
+        return this.clientSecret !== null;
     }
 
     async requestDeviceCode(): Promise<DeviceCode> {
@@ -84,9 +94,15 @@ export class GitHubOAuth {
         return this.grant({ client_id: this.clientId, device_code: deviceCode, grant_type: DEVICE_GRANT });
     }
 
-    /** New tokens for a refresh token, which stops working once used. */
+    /** New tokens for a refresh token, which stops working once used. Needs the client secret. */
     async refresh(refreshToken: string): Promise<GrantedTokens> {
-        return this.grant({ client_id: this.clientId, grant_type: "refresh_token", refresh_token: refreshToken });
+        if (this.clientSecret === null) throw new Error("No GitHub App client secret is configured");
+        return this.grant({
+            client_id: this.clientId,
+            client_secret: this.clientSecret,
+            grant_type: "refresh_token",
+            refresh_token: refreshToken,
+        });
     }
 
     private async grant(params: Record<string, string>): Promise<GrantedTokens> {
