@@ -1,6 +1,7 @@
 import type { CopilotVerdict } from "./copilot.ts";
 import {
     type MyReviewStanding,
+    type ReviewDecision,
     type ReviewedStatus,
     reviewHref,
     WAITING_STATES,
@@ -68,6 +69,28 @@ function unresolvedHref(
     const reviewId = pr.copilotVerdict?.databaseId;
     if (!pr.unresolvedThreads && reviewId != null) return `${htmlUrl}#pullrequestreview-${reviewId}`;
     return `${htmlUrl}/files`;
+}
+
+/**
+ * One review state for a stack, so a collapsed stack still says where it stands. Drafts are not up
+ * for review, so they neither count nor block an "Approved".
+ */
+export function stackReviewBadge(
+    prs: readonly { isDraft: boolean; reviewState: ReviewDecision }[],
+): { text: string; title: string; className: string } | null {
+    const open = prs.filter((pr) => !pr.isDraft);
+    if (!open.length) return null;
+    const approved = open.filter((pr) => pr.reviewState === "APPROVED").length;
+    const changes = open.filter((pr) => pr.reviewState === "CHANGES_REQUESTED").length;
+    const title = `${approved} of ${plural(open.length, "PR", "PRs")} approved`;
+    if (changes)
+        return {
+            text: "Changes requested",
+            title: `${title}, ${changes} with changes requested`,
+            className: "review-changes",
+        };
+    if (approved === open.length) return { text: "Approved", title, className: "review-approved" };
+    return { text: `${approved}/${open.length} approved`, title, className: "review-pending" };
 }
 
 export function unresolvedTotalTitle(total: number): string {

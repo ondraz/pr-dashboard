@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeBadge, REVIEWED_BADGE_CLASS, unresolvedBadge, waitingBadge } from "./badges.ts";
+import { mergeBadge, REVIEWED_BADGE_CLASS, stackReviewBadge, unresolvedBadge, waitingBadge } from "./badges.ts";
 import { REVIEWED_STATUSES } from "./reviews.ts";
 
 const url = "https://github.com/acme/widgets/pull/7";
@@ -104,5 +104,35 @@ describe("waitingBadge", () => {
 describe("REVIEWED_BADGE_CLASS", () => {
     it("covers every reviewed section", () => {
         for (const status of REVIEWED_STATUSES) expect(REVIEWED_BADGE_CLASS[status.key]).toMatch(/^review-/);
+    });
+});
+
+describe("stackReviewBadge", () => {
+    const approved = { isDraft: false, reviewState: "APPROVED" as const };
+    const pending = { isDraft: false, reviewState: "PENDING" as const };
+    const changes = { isDraft: false, reviewState: "CHANGES_REQUESTED" as const };
+    const draft = { isDraft: true, reviewState: "PENDING" as const };
+
+    it("says approved only when every PR up for review is", () => {
+        expect(stackReviewBadge([approved, approved, draft])).toMatchObject({
+            text: "Approved",
+            className: "review-approved",
+        });
+        expect(stackReviewBadge([approved, pending])).toMatchObject({
+            text: "1/2 approved",
+            className: "review-pending",
+        });
+    });
+
+    it("puts requested changes first", () => {
+        expect(stackReviewBadge([approved, changes, pending])).toMatchObject({
+            text: "Changes requested",
+            className: "review-changes",
+        });
+    });
+
+    it("shows nothing for a stack of drafts", () => {
+        expect(stackReviewBadge([draft])).toBeNull();
+        expect(stackReviewBadge([])).toBeNull();
     });
 });

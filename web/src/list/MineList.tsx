@@ -1,4 +1,5 @@
 import type { MyPr } from "../github/dashboard.ts";
+import { stackReviewBadge } from "../logic/badges.ts";
 import type { FeatureKind } from "../logic/feature.ts";
 import {
     type FeatureBlock,
@@ -62,9 +63,20 @@ function StackLabel({ name }: { name: StackName | null }) {
     );
 }
 
+function StackReview({ prs }: { prs: MyPr[] }) {
+    const badge = stackReviewBadge(prs);
+    if (!badge) return null;
+    return (
+        <span className={`review-status ${badge.className}`} title={badge.title}>
+            {badge.text}
+        </span>
+    );
+}
+
 function StackGroup({ stack, members, ctx }: { stack: Stack; members: StackMember<MyPr>[]; ctx: ListContext }) {
     // Keyed by the bottom PR, so a stack keeps its state in both the by-repo and the by-feature view.
     const { collapsed, headerProps } = useCollapse(`stack:${stack.ordered[0]?.repoFullName}#${stack.id}`);
+    const prs = members.flatMap((member) => (member.kind === "pr" ? [member.pr] : []));
     return (
         <div className={`stack-group${collapsed ? " collapsed" : ""}`}>
             <div className="stack-header collapse-header" {...headerProps}>
@@ -73,6 +85,10 @@ function StackGroup({ stack, members, ctx }: { stack: Stack; members: StackMembe
                 <span className="stack-label">Stack of {stack.size}</span>
                 <StackLabel name={stack.name} />
                 {stack.rootBaseRef && <span className="stack-onto">onto {stack.rootBaseRef}</span>}
+                <span className="stack-status">
+                    <UnresolvedTotal prs={prs} />
+                    <StackReview prs={prs} />
+                </span>
             </div>
             {!collapsed && (
                 <div className="stack-body">

@@ -259,6 +259,8 @@ describe("ListPage", () => {
         if (!(stack instanceof HTMLElement)) throw new Error("No stack");
         expect(within(stack).getByText("Gear train").className).toBe("stack-name");
         expect(within(stack).getByText("onto main")).toBeTruthy();
+        // The header sums the viewer's PRs, so a collapsed stack still says where it stands.
+        expect(stack.querySelector(".stack-header .review-status")?.textContent).toBe("1/2 approved");
         // Tip first, the colleague's base PR last and muted.
         expect([...stack.querySelectorAll(".pr-title a:not(.gh-link)")].map((link) => link.textContent)).toEqual([
             "Turn the gears",

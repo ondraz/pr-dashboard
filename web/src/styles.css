@@ -819,6 +819,15 @@ body {
     color: var(--color-stack-accent);
 }
 
+.stack-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
 .stack-header svg {
     width: 12px;
     height: 12px;
