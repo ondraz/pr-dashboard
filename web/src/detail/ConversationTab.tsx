@@ -69,7 +69,7 @@ function Review({ review, threads }: { review: ReviewNode; threads: ReviewThread
     );
 }
 
-/** A run of commits as one row that opens to list them, open already when any of them is new. */
+/** A run of commits as one row that opens to list them, newest first, open already when any of them is new. */
 function Commits({ commits, route }: { commits: CommitNode["commit"][]; route: PrRoute }) {
     const isNew = useIsNew();
     const last = commits.at(-1);
@@ -87,7 +87,7 @@ function Commits({ commits, route }: { commits: CommitNode["commit"][]; route: P
                 )}
             </summary>
             <ul className="commit-list">
-                {commits.map((commit) => (
+                {commits.toReversed().map((commit) => (
                     <li key={commit.oid}>
                         <span className="commit-headline">{commit.messageHeadline}</span>
                         <NewTag at={commit.committedDate} author={commit.author?.user?.login} />
@@ -274,7 +274,7 @@ function useRevealHash(drawn: unknown, narrowed: boolean, showAll: () => void) {
     }, [hash, drawn, narrowed, showAll]);
 }
 
-/** The description, then everything that happened on the PR, newest last. */
+/** The description, the box to comment in, then everything that happened on the PR, newest first. */
 export function ConversationTab() {
     const { route, detail } = useOpenPr();
     const { pr, timeline, threads, complete } = detail;
@@ -291,6 +291,7 @@ export function ConversationTab() {
         () => (shown === "all" ? items : unresolvedOnly(items, summary.copilotVerdict?.id ?? null)),
         [shown, items, summary.copilotVerdict],
     );
+    const newestFirst = useMemo(() => visible.toReversed(), [visible]);
     const { canWrite } = useWriteAccess(route);
     useRevealHash(visible, shown === "unresolved", showAll);
     useKeys({
@@ -319,6 +320,7 @@ export function ConversationTab() {
                     }}
                 />
             </div>
+            {canWrite && <PrComment />}
             <section className="activity" aria-label="Activity">
                 <div className="activity-head">
                     <h2>Activity</h2>
@@ -342,24 +344,23 @@ export function ConversationTab() {
                     </fieldset>
                 </div>
                 <NewSince items={visible} />
-                {shown === "all" && (
-                    <div className="timeline-event activity-row">
-                        <PrOpenIcon />
-                        <Who actor={pr.author} /> opened this pull request <When at={pr.createdAt} />
-                    </div>
-                )}
-                {visible.map((item) => (
-                    <Item key={itemKey(item)} item={item} route={route} />
-                ))}
-                {shown === "unresolved" && !visible.length && <div className="empty">Nothing is unresolved.</div>}
                 {!complete && (
                     <div className="timeline-note">
                         This conversation is longer than the page reads;{" "}
                         <External href={pr.url}>the rest is on GitHub</External>.
                     </div>
                 )}
+                {newestFirst.map((item) => (
+                    <Item key={itemKey(item)} item={item} route={route} />
+                ))}
+                {shown === "all" && (
+                    <div className="timeline-event activity-row">
+                        <PrOpenIcon />
+                        <Who actor={pr.author} /> opened this pull request <When at={pr.createdAt} />
+                    </div>
+                )}
+                {shown === "unresolved" && !visible.length && <div className="empty">Nothing is unresolved.</div>}
             </section>
-            {canWrite && <PrComment />}
         </div>
     );
 }
