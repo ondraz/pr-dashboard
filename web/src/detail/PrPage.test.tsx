@@ -318,13 +318,13 @@ describe("PR page", () => {
             event.textContent?.replace(/\s+/g, " ").trim(),
         );
         expect(events).toEqual([
-            "alice opened this pull request 7d ago",
-            "alice requested a review from bob 2d ago",
-            "alice added the backend label 2d ago",
-            "2 commits 2d ago",
-            "bob requested changes 2d ago",
-            "alice force-pushed the branch from bbbbbbb to ccccccc 2d ago",
             "alice changed the title Turn gears Turn the gears 2d ago",
+            "alice force-pushed the branch from bbbbbbb to ccccccc 2d ago",
+            "bob requested changes 2d ago",
+            "2 commits 2d ago",
+            "alice added the backend label 2d ago",
+            "alice requested a review from bob 2d ago",
+            "alice opened this pull request 7d ago",
         ]);
 
         const review = conversation.querySelector(".timeline-review") as HTMLElement;
@@ -678,14 +678,14 @@ describe("PR page", () => {
             event.textContent?.replace(/\s+/g, " ").trim(),
         );
         expect(events).toEqual([
-            "alice opened this pull request 7d ago",
-            "alice requested a review from bob 2d ago",
-            "1 commit 2d ago",
             "1 commit 1d ago",
+            "1 commit 2d ago",
+            "alice requested a review from bob 2d ago",
+            "alice opened this pull request 7d ago",
         ]);
         expect([...conversation.querySelectorAll(".commit-headline")].map((row) => row.textContent)).toEqual([
-            "Cut the teeth",
             "Oil the axle",
+            "Cut the teeth",
         ]);
         expect(restRequests).toEqual(["/repos/acme/widgets/pulls/12/commits"]);
 
