@@ -48,6 +48,8 @@ export type WaitingPr = SearchHit &
     ListedFields &
     MyReviewStanding &
     UnresolvedSummary & {
+        /** Where it sits among the other waiting PRs and what they are stacked on. */
+        stackNode: StackNode | null;
         /** False when the viewer's threads could not be read. */
         threadsLoaded: boolean;
         myOpenThreads: number;
@@ -103,9 +105,9 @@ const keyOf = (pr: PrRef) => `${pr.repoFullName}#${pr.number}`;
 /**
  * Everything the three tabs show. The searches run first; then the batched GraphQL reads (threads,
  * reviews, draft state and head of every listed PR, ten to a query, and for the viewer's own PRs
- * the branches, reviewers and auto-merge the stacks need), each tab's through its own small pool.
- * REST is left to looking up the colleague PRs a stack sits on, since a request per PR is what
- * trips GitHub's secondary limit. A PR whose batch fails drops out of its stack and shows no
+ * and the ones waiting for their review the branches, reviewers and auto-merge the stacks need),
+ * each tab's through its own small pool. REST is left to looking up the colleague PRs a stack sits
+ * on, since a request per PR is what trips GitHub's secondary limit. A PR whose batch fails drops out of its stack and shows no
  * unresolved count or review state; a failed search fails the load.
  */
 export async function loadDashboard(
@@ -148,12 +150,13 @@ export async function loadDashboard(
         progress.set("comments", mineHits.length);
         return new Map<string, OutstandingWork>();
     });
-    const requestedWorkPromise = fetchOutstandingWork(client, requestedHits.map(refOf), { login }).catch(
-        (error: unknown) => {
-            console.warn("Failed to read review threads on requested PRs:", error);
-            return null;
-        },
-    );
+    const requestedWorkPromise = fetchOutstandingWork(client, requestedHits.map(refOf), {
+        login,
+        details: true,
+    }).catch((error: unknown) => {
+        console.warn("Failed to read review threads on requested PRs:", error);
+        return null;
+    });
     const reviewedWorkPromise = fetchOutstandingWork(client, reviewedHits.map(refOf), { login }).catch(
         (error: unknown) => {
             console.warn("Failed to read reviews on reviewed PRs:", error);
@@ -182,29 +185,36 @@ export async function loadDashboard(
         };
     };
 
-    // Each repo's stacks are the viewer's PRs there plus the colleague PRs they sit on. A repo
-    // resolves on its own, so its PRs move on without waiting for the slowest one.
-    const stackIndexes = new Map(
-        repoNames.map((repo) => [
-            repo,
-            (async () => {
-                try {
-                    // A search hit lacks branches, reviewers and auto-merge; the batch read them.
-                    const outstanding = await outstandingPromise;
-                    const own = mineHits
-                        .filter((hit) => repoOfSearchHit(hit) === repo)
-                        .flatMap((hit) => outstanding.get(keyOf(refOf(hit)))?.detail ?? []);
-                    const parents = await fetchStackParents(repo, own, findByHead);
-                    return buildStackIndex([...own, ...parents], repo);
-                } catch (error) {
-                    console.warn(`Failed to build the stack index for ${repo}:`, error);
-                    return new Map<number, StackNode>();
-                } finally {
-                    progress.advance("repos");
-                }
-            })(),
-        ]),
-    );
+    // Each repo's stacks are a list's PRs there plus the PRs they sit on, anyone's. A repo resolves
+    // on its own, so its PRs move on without waiting for the slowest one.
+    const stackIndexesOf = (
+        hits: readonly SearchHit[],
+        workPromise: Promise<Map<string, OutstandingWork> | null>,
+        onRepoDone?: () => void,
+    ) =>
+        new Map(
+            [...new Set(hits.map(repoOfSearchHit))].map((repo) => [
+                repo,
+                (async () => {
+                    try {
+                        // A search hit lacks branches, reviewers and auto-merge; the batch read them.
+                        const work = await workPromise;
+                        const listed = hits
+                            .filter((hit) => repoOfSearchHit(hit) === repo)
+                            .flatMap((hit) => work?.get(keyOf(refOf(hit)))?.detail ?? []);
+                        const parents = await fetchStackParents(repo, listed, findByHead);
+                        return buildStackIndex([...listed, ...parents], repo);
+                    } catch (error) {
+                        console.warn(`Failed to build the stack index for ${repo}:`, error);
+                        return new Map<number, StackNode>();
+                    } finally {
+                        onRepoDone?.();
+                    }
+                })(),
+            ]),
+        );
+    const stackIndexes = stackIndexesOf(mineHits, outstandingPromise, () => progress.advance("repos"));
+    const waitingStackIndexes = stackIndexesOf(requestedHits, requestedWorkPromise);
 
     const enriched = await Promise.all(
         mineHits.map(async (hit) => {
@@ -238,17 +248,21 @@ export async function loadDashboard(
     });
 
     const requestedWork = await requestedWorkPromise;
-    const waiting: WaitingPr[] = requestedHits.map((hit) => {
-        const pr = withMyReview(hit, requestedWork);
-        const work = requestedWork?.get(keyOf(pr));
-        return {
-            ...pr,
-            threadsLoaded: !!requestedWork,
-            myOpenThreads: work?.mine ?? 0,
-            myReplies: work?.replies ?? 0,
-            ...unresolvedSummary(work),
-        };
-    });
+    const waiting: WaitingPr[] = await Promise.all(
+        requestedHits.map(async (hit) => {
+            const pr = withMyReview(hit, requestedWork);
+            const work = requestedWork?.get(keyOf(pr));
+            const node = (await waitingStackIndexes.get(pr.repoFullName))?.get(hit.number) ?? null;
+            return {
+                ...pr,
+                stackNode: node,
+                threadsLoaded: !!requestedWork,
+                myOpenThreads: work?.mine ?? 0,
+                myReplies: work?.replies ?? 0,
+                ...unresolvedSummary(work),
+            };
+        }),
+    );
 
     const reviewedWork = await reviewedWorkPromise;
     const reviewed: ReviewedPr[] = reviewedHits.map((hit) => withMyReview(hit, reviewedWork));

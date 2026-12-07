@@ -27,6 +27,10 @@ const pulls: Record<string, ReturnType<typeof pullJson>> = {
     "acme/widgets#13": pullJson("acme/widgets", 13, "gear-5-endpoint", "main", { title: "GEAR-5: add the endpoint" }),
     "acme/gadgets#30": pullJson("acme/gadgets", 30, "bobs-fix", "main", { user: { login: "bob" } }),
     "acme/widgets#40": pullJson("acme/widgets", 40, "carols-fix", "main", { user: { login: "carol" }, draft: true }),
+    // bob's stack 29 <- 31 <- 33 in gadgets, for the test asking alice to review 31 and 33.
+    "acme/gadgets#29": pullJson("acme/gadgets", 29, "bobs-base", "main", { user: { login: "bob" } }),
+    "acme/gadgets#31": pullJson("acme/gadgets", 31, "bobs-next", "bobs-base", { user: { login: "bob" } }),
+    "acme/gadgets#33": pullJson("acme/gadgets", 33, "bobs-top", "bobs-next", { user: { login: "bob" } }),
 };
 const reviews: Record<string, ReturnType<typeof review>[]> = {
     "acme/widgets#11": [review("bob", "APPROVED", "mid-sha")],
@@ -184,6 +188,27 @@ describe("loadDashboard", () => {
 
         // No REST read per PR: details, reviews, draft state and heads all come with the batch, and
         // only bob's widgets#10 under the stack is looked up by its head.
+        expect(restReads).toEqual([]);
+    });
+
+    it("stacks the PRs waiting for review on each other and on the PRs they sit on", async () => {
+        server.use(
+            http.get(`${API}/search/issues`, ({ request }) => {
+                const q = new URL(request.url).searchParams.get("q") ?? "";
+                const items =
+                    q.includes("review-requested:alice") && !q.includes("-review-requested")
+                        ? [searchHit("acme/gadgets", 33), searchHit("acme/gadgets", 31), searchHit("acme/gadgets", 30)]
+                        : [];
+                return HttpResponse.json({ total_count: items.length, incomplete_results: false, items });
+            }),
+        );
+        const data = await loadDashboard(createGitHubClient({ token: "t" }), "alice");
+
+        const [top, next, fix] = data.waiting;
+        expect(top?.stackNode?.stack?.ordered.map((node) => node.number)).toEqual([29, 31, 33]);
+        expect(next?.stackNode?.stack).toBe(top?.stackNode?.stack);
+        expect(next?.stackNode?.parent?.author).toBe("bob");
+        expect(fix?.stackNode?.stack?.size).toBe(1);
         expect(restReads).toEqual([]);
     });
 
