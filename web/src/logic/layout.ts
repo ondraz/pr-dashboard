@@ -2,13 +2,17 @@ import type { FeatureKey, FeatureKind } from "./feature.ts";
 import { byRepo, newestUpdate } from "./filters.ts";
 import type { Stack, StackNode } from "./stacks.ts";
 
-/** The fields of a listed PR (one of the viewer's own) that the layout reads. */
-export interface LayoutPr {
+/** The fields of a listed PR that drawing its stack reads. */
+export interface StackedPr {
     repoFullName: string;
     number: number;
     updated_at: string;
-    feature: FeatureKey | null;
     stackNode: StackNode | null;
+}
+
+/** The fields of a listed PR (one of the viewer's own) that the layout reads. */
+export interface LayoutPr extends StackedPr {
+    feature: FeatureKey | null;
 }
 
 /** A stack member: one of the listed PRs, or muted context (someone else's, or filtered out). */
@@ -98,7 +102,7 @@ export function buildFeatureGroups<P extends LayoutPr>(
  * members are looked up in `listed` rather than the repo's own PRs - otherwise the viewer's other
  * members would render as context.
  */
-export function repoBody<P extends LayoutPr>(
+export function repoBody<P extends StackedPr>(
     prs: readonly P[],
     renderedStacks: Set<Stack>,
     listed: ReadonlyMap<string, P>,
@@ -199,6 +203,15 @@ export function listLayout<P extends LayoutPr>(
         .map(([repo, prs]) => ({ repo, body: repoBody(prs, renderedStacks, listed) }))
         .filter(({ body }) => body.rows.length > 0);
     return { features, repos, featureSpan };
+}
+
+/** Listed PRs by repository, each repository's stacks drawn as one chain: the "waiting" tab. */
+export function stackedRepos<P extends StackedPr>(filtered: readonly P[]): { repo: string; body: RepoBody<P> }[] {
+    const listed = new Map(filtered.map((pr) => [prKey(pr), pr]));
+    const renderedStacks = new Set<Stack>();
+    return byRepo(filtered)
+        .map(([repo, prs]) => ({ repo, body: repoBody(prs, renderedStacks, listed) }))
+        .filter(({ body }) => body.rows.length > 0);
 }
 
 /** The unresolved total of a group, so a collapsed section still says there is work in it. */

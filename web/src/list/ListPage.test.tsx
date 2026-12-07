@@ -49,6 +49,15 @@ const pulls: Record<string, ReturnType<typeof pullJson>> = {
     "acme/gadgets#22": pullJson("acme/gadgets", 22, "knobs", "main", { title: "Polish the knobs" }),
     "acme/gadgets#30": pullJson("acme/gadgets", 30, "bobs-fix", "main", { user: { login: "bob" } }),
     "acme/widgets#40": pullJson("acme/widgets", 40, "carols-fix", "main", { user: { login: "carol" } }),
+    // On top of bob's gadgets#30, for the test asking alice to review 30 and 33 but not 31.
+    "acme/gadgets#31": pullJson("acme/gadgets", 31, "bobs-mid", "bobs-fix", {
+        title: "Tighten the gadget",
+        user: { login: "bob" },
+    }),
+    "acme/gadgets#33": pullJson("acme/gadgets", 33, "bobs-top", "bobs-mid", {
+        title: "Ship the gadget",
+        user: { login: "bob" },
+    }),
 };
 const reviews: Record<string, ReturnType<typeof review>[]> = {
     "acme/widgets#11": [review("bob", "APPROVED", "mid-sha")],
@@ -390,6 +399,42 @@ describe("ListPage", () => {
         if (!(section instanceof HTMLElement)) throw new Error("No section");
         expect(within(section).getByText("widgets #40 by carol")).toBeTruthy();
         expect(within(section).getByRole("link", { name: "Approved" }).className).toBe("review-status review-approved");
+    });
+
+    it("draws a stack waiting for review as one chain, with the PRs not asked of the viewer muted", async () => {
+        server.use(
+            http.get(`${API}/search/issues`, ({ request }) => {
+                const q = new URL(request.url).searchParams.get("q") ?? "";
+                const items =
+                    q.includes("review-requested:alice") && !q.includes("-review-requested")
+                        ? [
+                              searchHit("acme/gadgets", 33, { title: "Ship the gadget", user: { login: "bob" } }),
+                              searchHit("acme/gadgets", 30, { title: "Fix the gadget", user: { login: "bob" } }),
+                          ]
+                        : q.includes("reviewed-by:alice")
+                          ? []
+                          : mineHits;
+                return HttpResponse.json({ total_count: items.length, incomplete_results: false, items });
+            }),
+        );
+        localStorage.setItem("tab", "reviews");
+        renderPage();
+        await screen.findByRole("link", { name: "Ship the gadget" });
+
+        expect(tab(/Waiting for my review/).textContent).toContain("2");
+        const stack = screen.getByText("Stack of 3").closest(".stack-group");
+        if (!(stack instanceof HTMLElement)) throw new Error("No stack");
+        expect(within(stack).getByText("onto main")).toBeTruthy();
+        expect([...stack.querySelectorAll(".pr-title a:not(.gh-link)")].map((link) => link.textContent)).toEqual([
+            "Ship the gadget",
+            "Tighten the gadget",
+            "Fix the gadget",
+        ]);
+        expect(rowOf("Tighten the gadget").classList).toContain("pr-context");
+        expect(rowOf("Ship the gadget").classList).not.toContain("pr-context");
+        expect(within(rowOf("Ship the gadget")).getByText("3/3")).toBeTruthy();
+        expect(rowOf("Ship the gadget").textContent).toContain("based on #31");
+        expect(stack.closest(".repo-group")?.querySelector(".repo-pr-count")?.textContent).toBe("2");
     });
 
     it("shows a failed load with the token form, and loads again with a new token", async () => {

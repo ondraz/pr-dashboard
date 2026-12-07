@@ -1,5 +1,5 @@
-import { applyFilters, byRepo, type ListFilters } from "./filters.ts";
-import { type LayoutPr, listLayout, type Row } from "./layout.ts";
+import { applyFilters, type ListFilters } from "./filters.ts";
+import { type LayoutPr, listLayout, type Row, type StackedPr, stackedRepos } from "./layout.ts";
 import { type MyReviewStanding, reviewedGroups } from "./reviews.ts";
 import type { StackNode } from "./stacks.ts";
 import type { Tab } from "./tabs.ts";
@@ -24,7 +24,7 @@ export interface ListedPrs<M, W, R> {
     repoNodes: readonly StackNode[];
 }
 
-function rowUrls(rows: readonly Row<Listed & LayoutPr>[]): string[] {
+function rowUrls(rows: readonly Row<Listed>[]): string[] {
     return rows.flatMap((row) =>
         row.kind === "pr"
             ? [row.pr.html_url]
@@ -38,11 +38,11 @@ function rowUrls(rows: readonly Row<Listed & LayoutPr>[]): string[] {
  */
 export function listOrder<
     M extends Listed & LayoutPr,
-    W extends Listed,
+    W extends Listed & StackedPr,
     R extends Listed & Pick<MyReviewStanding, "myVerdict" | "updatedSinceReview">,
 >(data: ListedPrs<M, W, R>, view: ListView, now: number = Date.now()): string[] {
     if (view.tab === "reviews") {
-        return byRepo(applyFilters(data.waiting, view.filters, now)).flatMap(([, prs]) => prs.map((pr) => pr.html_url));
+        return stackedRepos(applyFilters(data.waiting, view.filters, now)).flatMap(({ body }) => rowUrls(body.rows));
     }
     if (view.tab === "reviewed") {
         return reviewedGroups(applyFilters(data.reviewed, view.filters, now)).flatMap(({ prs }) =>

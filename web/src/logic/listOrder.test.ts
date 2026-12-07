@@ -54,14 +54,18 @@ const data = {
         {
             html_url: url("acme/gadgets", 30),
             repoFullName: "acme/gadgets",
+            number: 30,
             isDraft: false,
             updated_at: "2026-11-24T00:00:00Z",
+            stackNode: null,
         },
         {
             html_url: url("acme/widgets", 40),
             repoFullName: "acme/widgets",
+            number: 40,
             isDraft: true,
             updated_at: "2026-11-26T00:00:00Z",
+            stackNode: null,
         },
     ],
     reviewed: [
@@ -116,6 +120,35 @@ describe("listOrder", () => {
         expect(listOrder(data, { tab: "reviewed", filters: all, grouping: "repo" }, NOW)).toEqual([
             url("acme/widgets", 51),
             url("acme/widgets", 50),
+        ]);
+    });
+});
+
+describe("listOrder on a stack waiting for review", () => {
+    // bob's stack 60 <- 61 <- 62: the viewer is asked to review 61 and 62, so 60 is context.
+    const bobs = buildStackIndex(
+        [
+            pull(60, "b-one", "main", { user: { login: "bob" } }),
+            pull(61, "b-two", "b-one", { user: { login: "bob" }, updated_at: "2026-11-20T00:00:00Z" }),
+            pull(62, "b-three", "b-two", { user: { login: "bob" }, updated_at: "2026-11-19T00:00:00Z" }),
+        ],
+        "acme/tools",
+    );
+    const waiting = (number: number, updated_at: string) => {
+        const stackNode = bobs.get(number) as StackNode;
+        return { ...mine(stackNode, { updated_at }), html_url: url("acme/tools", number), stackNode };
+    };
+
+    it("steps through the stack tip first, leaving out what the viewer was not asked to review", () => {
+        const withStack = {
+            ...data,
+            waiting: [...data.waiting, waiting(61, "2026-11-20T00:00:00Z"), waiting(62, "2026-11-19T00:00:00Z")],
+        };
+        expect(listOrder(withStack, { tab: "reviews", filters: all, grouping: "repo" }, NOW)).toEqual([
+            url("acme/widgets", 40),
+            url("acme/gadgets", 30),
+            url("acme/tools", 62),
+            url("acme/tools", 61),
         ]);
     });
 });

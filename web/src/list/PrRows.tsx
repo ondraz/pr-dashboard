@@ -297,12 +297,14 @@ export function WaitingItem({ pr, session, now }: { pr: WaitingPr; session: PrSe
             <StatusIcon draft={pr.isDraft} />
             <div className="pr-info">
                 <div className="pr-title">
+                    <StackPos node={pr.stackNode} />
                     <TitleLinks pr={pr} />
                     <DraftBadge draft={pr.isDraft} />
                 </div>
                 <div className="pr-meta">
                     #{pr.number}
                     {author ? ` by ${author}` : ""} opened {timeAgo(pr.created_at, now)}
+                    <BaseMeta node={pr.stackNode} />
                 </div>
             </div>
             <SessionBadge session={session} sessionRole="reviewed" />

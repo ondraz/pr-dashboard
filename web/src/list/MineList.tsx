@@ -9,12 +9,13 @@ import {
     type Row,
     type StackMember,
 } from "../logic/layout.ts";
-import type { Stack, StackName } from "../logic/stacks.ts";
+import type { Stack } from "../logic/stacks.ts";
 import { latestSession, type PrSessions } from "../sessions.ts";
 import { useCollapse } from "./collapse.tsx";
-import { BranchIcon, ChevronIcon, LinkIcon, RepoIcon } from "./icons.tsx";
+import { ChevronIcon, LinkIcon, RepoIcon } from "./icons.tsx";
 import type { Grouping } from "./listView.ts";
 import { ContextItem, External, type FeatureBadgeProps, PrItem, UnresolvedTotal } from "./PrRows.tsx";
+import { memberPrs, StackGroup as StackGroupView } from "./StackGroup.tsx";
 
 interface ListContext {
     grouping: Grouping;
@@ -51,18 +52,6 @@ function Pr({ pr, ctx }: { pr: MyPr; ctx: ListContext }) {
     );
 }
 
-function StackLabel({ name }: { name: StackName | null }) {
-    if (!name) return null;
-    const title = name.declared
-        ? `Named by a "Stack:" line in a PR description`
-        : `Title of the bottom PR; add a "Stack: <name>" line to a PR description to name the stack`;
-    return (
-        <span className={`stack-name${name.declared ? "" : " stack-name-derived"}`} title={title}>
-            {name.text}
-        </span>
-    );
-}
-
 function StackReview({ prs }: { prs: MyPr[] }) {
     const badge = stackReviewBadge(prs);
     if (!badge) return null;
@@ -74,34 +63,22 @@ function StackReview({ prs }: { prs: MyPr[] }) {
 }
 
 function StackGroup({ stack, members, ctx }: { stack: Stack; members: StackMember<MyPr>[]; ctx: ListContext }) {
-    // Keyed by the bottom PR, so a stack keeps its state in both the by-repo and the by-feature view.
-    const { collapsed, headerProps } = useCollapse(`stack:${stack.ordered[0]?.repoFullName}#${stack.id}`);
-    const prs = members.flatMap((member) => (member.kind === "pr" ? [member.pr] : []));
+    const prs = memberPrs(members);
     return (
-        <div className={`stack-group${collapsed ? " collapsed" : ""}`}>
-            <div className="stack-header collapse-header" {...headerProps}>
-                <ChevronIcon />
-                <BranchIcon />
-                <span className="stack-label">Stack of {stack.size}</span>
-                <StackLabel name={stack.name} />
-                {stack.rootBaseRef && <span className="stack-onto">onto {stack.rootBaseRef}</span>}
-                <span className="stack-status">
+        <StackGroupView
+            stack={stack}
+            members={members}
+            // Keyed by the bottom PR, so a stack keeps its state in both the by-repo and the by-feature view.
+            collapseKey={`stack:${stack.ordered[0]?.repoFullName}#${stack.id}`}
+            status={
+                <>
                     <UnresolvedTotal prs={prs} />
                     <StackReview prs={prs} />
-                </span>
-            </div>
-            {!collapsed && (
-                <div className="stack-body">
-                    {members.map((member) =>
-                        member.kind === "pr" ? (
-                            <Pr key={member.pr.number} pr={member.pr} ctx={ctx} />
-                        ) : (
-                            <ContextItem key={member.node.number} node={member.node} now={ctx.now} />
-                        ),
-                    )}
-                </div>
-            )}
-        </div>
+                </>
+            }
+            renderPr={(pr) => <Pr pr={pr} ctx={ctx} />}
+            now={ctx.now}
+        />
     );
 }
 
