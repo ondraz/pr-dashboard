@@ -53,6 +53,8 @@ export interface FileDiffProps {
     mode: DiffMode;
     /** Leave out changes to whitespace alone, as `git diff -w` does. */
     whitespaceHidden: boolean;
+    /** Wrap long lines instead of scrolling them sideways. */
+    wrapped: boolean;
     /** Draw the hunks only once the file comes near the window, for a diff too long to draw at once. */
     lazy: boolean;
     theme: "light" | "dark";
@@ -227,7 +229,7 @@ export function FileDiff(props: FileDiffProps) {
         composers,
         onComment,
     } = props;
-    const { viewed, onViewed, whitespaceHidden, lazy } = props;
+    const { viewed, onViewed, whitespaceHidden, wrapped, lazy } = props;
     const [wantsContext, setWantsContext] = useState(false);
     const [near, observe] = useNearViewport(lazy);
     const found = collapsed || !near ? null : bodyOf(props);
@@ -378,6 +380,7 @@ export function FileDiff(props: FileDiffProps) {
                                 diffViewTheme={theme}
                                 diffViewFontSize={DIFF_FONT_SIZE}
                                 diffViewHighlight
+                                diffViewWrap={wrapped}
                                 extendData={extendData}
                                 renderExtendLine={renderExtendLine}
                                 enableMultiSelect={!!onComment}

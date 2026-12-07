@@ -2933,12 +2933,22 @@ kbd {
     scroll-margin-top: calc(var(--pr-topbar-height, 0px) + 48px);
 }
 
-.files-whitespace {
+.files-option {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     font-size: 13px;
     cursor: pointer;
+}
+/* Wrapping, the diff view breaks lines anywhere, even inside a word; break between words instead, and
+   inside one only when it is longer than the line. */
+.unified-diff-view-wrap .diff-line-content-item,
+.unified-diff-view-wrap .diff-line-hunk-content > div,
+.split-diff-view-wrap .diff-line-content-item,
+.split-diff-view-wrap .diff-line-hunk-content > div {
+    /* biome-ignore lint/complexity/noImportantStyles: the view sets word-break in an inline style */
+    word-break: normal !important;
+    overflow-wrap: anywhere;
 }
 .file-placeholder {
     background: repeating-linear-gradient(

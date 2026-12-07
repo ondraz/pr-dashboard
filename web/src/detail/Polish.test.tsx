@@ -426,6 +426,26 @@ describe("Hide whitespace", () => {
     });
 });
 
+describe("Wrap lines", () => {
+    it("wraps long lines in both views instead of scrolling them, and remembers the choice", async () => {
+        open("/acme/widgets/pull/12/files");
+        const gears = await screen.findByRole("region", { name: "src/gears.ts" });
+        await waitFor(() => expect(gears.querySelector(".unified-diff-view-normal")).toBeTruthy());
+
+        fireEvent.click(screen.getByRole("checkbox", { name: "Wrap lines" }));
+        await waitFor(() => expect(gears.querySelector(".unified-diff-view-wrap")).toBeTruthy());
+        expect(localStorage.getItem("diff_wrap")).toBe("on");
+        fireEvent.click(screen.getByRole("button", { name: "Split" }));
+        await waitFor(() => expect(gears.querySelector(".split-diff-view-wrap")).toBeTruthy());
+
+        cleanup();
+        open("/acme/widgets/pull/12/files");
+        const again = await screen.findByRole("region", { name: "src/gears.ts" });
+        await waitFor(() => expect(again.querySelector(".split-diff-view-wrap")).toBeTruthy());
+        expect((screen.getByRole("checkbox", { name: "Wrap lines" }) as HTMLInputElement).checked).toBe(true);
+    });
+});
+
 describe("a very long diff", () => {
     const PATHS = ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts", "f.ts"].map((name) => `src/${name}`);
     const rows = Array.from({ length: 350 }, (_, n) => `+row ${n}`).join("\n");

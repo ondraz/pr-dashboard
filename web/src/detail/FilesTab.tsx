@@ -42,6 +42,7 @@ import { usePrWrite } from "./useWrite.ts";
 
 const MODES: readonly DiffMode[] = ["unified", "split"];
 const WHITESPACE = ["show", "hide"] as const;
+const WRAP = ["off", "on"] as const;
 
 function toggled(set: ReadonlySet<string>, key: string, on: boolean): Set<string> {
     const next = new Set(set);
@@ -171,6 +172,7 @@ export function FilesTab() {
     const files = data?.files;
     const [mode, setMode] = usePersistedChoice<DiffMode>("diff_view", MODES, "unified");
     const [whitespace, setWhitespace] = usePersistedChoice("diff_whitespace", WHITESPACE, "show");
+    const [wrap, setWrap] = usePersistedChoice("diff_wrap", WRAP, "off");
     const theme = useColorScheme();
     const [filter, setFilter] = useState("");
     // The reader's own folding, over the default of folding the files they marked as viewed.
@@ -307,13 +309,21 @@ export function FilesTab() {
                         >
                             {someCollapsed ? "Expand all" : "Collapse all"}
                         </button>
-                        <label className="files-whitespace">
+                        <label className="files-option">
                             <input
                                 type="checkbox"
                                 checked={whitespace === "hide"}
                                 onChange={(event) => setWhitespace(event.target.checked ? "hide" : "show")}
                             />
                             Hide whitespace
+                        </label>
+                        <label className="files-option">
+                            <input
+                                type="checkbox"
+                                checked={wrap === "on"}
+                                onChange={(event) => setWrap(event.target.checked ? "on" : "off")}
+                            />
+                            Wrap lines
                         </label>
                         <fieldset className="segmented" aria-label="Diff view">
                             {MODES.map((choice) => (
@@ -363,6 +373,7 @@ export function FilesTab() {
                                 headOid={headOid}
                                 mode={mode}
                                 whitespaceHidden={whitespace === "hide"}
+                                wrapped={wrap === "on"}
                                 lazy={lazy}
                                 theme={theme}
                                 collapsed={isCollapsed(file.path)}
