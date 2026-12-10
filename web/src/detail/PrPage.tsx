@@ -13,6 +13,7 @@ import { shortCount } from "../logic/diff.ts";
 import { githubPrUrl, type PrRoute } from "../logic/prRoute.ts";
 import { timeAgo } from "../logic/time.ts";
 import { AgentButtons, AgentPanel, type AgentTask } from "./AgentPanel.tsx";
+import { CopyGitHubLink } from "./CopyGitHubLink.tsx";
 import { HeaderSlotContext } from "./headerSlot.tsx";
 import { PrContext } from "./PrContext.tsx";
 import { PrHeader } from "./PrHeader.tsx";
@@ -214,6 +215,7 @@ export function PrPage() {
                                 Open {owner}/{repo}#{number} on GitHub
                             </span>
                         </External>
+                        <CopyGitHubLink url={githubPrUrl(route)} />
                         <ShortcutsHelp />
                         <button
                             type="button"

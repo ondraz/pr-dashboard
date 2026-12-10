@@ -3237,6 +3237,25 @@ a.primary-btn:hover,
     width: 16px;
     height: 16px;
 }
+.copy-link {
+    position: relative;
+    display: inline-flex;
+}
+/* Under the button, so the top bar keeps its width while the note shows. */
+.copy-link-note {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 20;
+    padding: 4px 8px;
+    white-space: nowrap;
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.12);
+    font-size: 12px;
+    color: var(--color-text-secondary);
+}
 
 .detail-container {
     max-width: 1240px;

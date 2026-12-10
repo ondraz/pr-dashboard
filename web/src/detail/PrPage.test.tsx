@@ -418,6 +418,23 @@ describe("PR page", () => {
         expect(document.activeElement).toBe(target.querySelector("summary"));
     });
 
+    it("copies the PR's GitHub link from the top bar's button and from y", async () => {
+        const writeText = vi.fn(async (_text: string) => {});
+        Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+        open("/acme/widgets/pull/12");
+        await heading();
+        fireEvent.click(screen.getByRole("button", { name: "Copy GitHub link" }));
+        expect(writeText).toHaveBeenLastCalledWith(PR_URL);
+        expect(await screen.findByText("GitHub link copied")).toBeTruthy();
+
+        fireEvent.keyDown(document.body, { key: "y" });
+        expect(writeText).toHaveBeenCalledTimes(2);
+        expect(writeText).toHaveBeenLastCalledWith(PR_URL);
+        // Not with a modifier, which leaves the browser's own shortcuts alone.
+        fireEvent.keyDown(document.body, { key: "y", metaKey: true });
+        expect(writeText).toHaveBeenCalledTimes(2);
+    });
+
     it("links every comment and review here, as GitHub names it, with a copy of the link and the way to GitHub", async () => {
         const writeText = vi.fn(async (_text: string) => {});
         Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
