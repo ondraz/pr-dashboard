@@ -130,7 +130,11 @@ export class FakeGitHub {
         if (path === "/user") return { login: "alice" };
         if (path === "/search/issues") {
             const q = search.get("q") ?? "";
-            const items = /review-requested:|reviewed-by:/.test(q) ? [] : [searchHit(REPO, NUMBER, { title: TITLE })];
+            // Updated an hour ago, on the real clock the browser runs on, so the list's "Recent" filter keeps it.
+            const updated_at = new Date(Date.now() - 3_600_000).toISOString();
+            const items = /review-requested:|reviewed-by:/.test(q)
+                ? []
+                : [searchHit(REPO, NUMBER, { title: TITLE, updated_at })];
             return { total_count: items.length, incomplete_results: false, items };
         }
         if (path === pull && !request.headers().accept?.includes("diff")) {
