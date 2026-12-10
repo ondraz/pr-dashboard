@@ -10,6 +10,7 @@ export const PR_SHORTCUTS: readonly Shortcut[] = [
     { keys: ["n", "p"], does: "Next and previous unresolved thread" },
     { keys: ["c"], does: "Comment on the current file (Changes), or on the pull request" },
     { keys: ["v"], does: "Mark the current file viewed, or not (Changes)" },
+    { keys: ["y"], does: "Copy the pull request's GitHub link" },
     { keys: ["?"], does: "Show these shortcuts" },
 ];
 
