@@ -37,6 +37,8 @@ export interface OutstandingWork {
     threadedReviews: Set<string>;
     copilot: CopilotVerdict | null;
     mergeQueue: MergeQueueEntry | null;
+    /** Closed or merged: GitHub's search keeps listing such a PR as open for up to a minute. */
+    closed: boolean;
     isDraft: boolean | null;
     headSha: string | null;
     /** Each reviewer's latest approval or change request; null when not read. */
@@ -56,6 +58,7 @@ export function emptyOutstandingWork(): OutstandingWork {
         threadedReviews: new Set(),
         copilot: null,
         mergeQueue: null,
+        closed: false,
         isDraft: null,
         headSha: null,
         verdicts: null,

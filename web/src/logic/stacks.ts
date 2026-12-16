@@ -20,6 +20,7 @@ export interface PullDetail {
     mergeable?: boolean | null;
     updated_at: string;
     user?: { login: string } | null;
+    labels?: { name: string; color: string }[];
     requested_reviewers?: readonly { login: string }[] | null;
     auto_merge?: { merge_method?: string | null; enabled_by?: { login: string } | null } | null;
     head?: PullSide | null;

@@ -6,7 +6,7 @@ import { ChangeFingerprint } from "../logic/fingerprint.ts";
 import { listLayout } from "../logic/layout.ts";
 import { waitingState } from "../logic/reviews.ts";
 import { createGitHubClient } from "./client.ts";
-import { fetchViewerLogin, loadDashboard } from "./dashboard.ts";
+import { fetchViewerLogin, loadDashboard, updateDashboard } from "./dashboard.ts";
 import { batchPullRequest, pullJson, review, searchHit, thread } from "./testFixtures.ts";
 
 const API = "https://api.github.com";
@@ -45,9 +45,13 @@ const threads: Record<string, ReturnType<typeof thread>[]> = {
 // Every REST read of a PR's details or reviews, which the batched query is meant to keep down.
 const restReads: string[] = [];
 
+// Every request, as "search", "batch acme/widgets#12,..." or "head acme:base-work", for the updates.
+const requests: string[] = [];
+
 const server = setupServer(
     http.get(`${API}/user`, () => HttpResponse.json({ login: "alice" })),
     http.get(`${API}/search/issues`, ({ request }) => {
+        requests.push("search");
         const url = new URL(request.url);
         const q = url.searchParams.get("q") ?? "";
         if (q.includes("author:alice") && !q.includes("-author")) {
@@ -81,6 +85,7 @@ const server = setupServer(
     }),
     http.get(`${API}/repos/:owner/:repo/pulls`, ({ params, request }) => {
         const head = new URL(request.url).searchParams.get("head");
+        requests.push(`head ${head}`);
         const repo = `${params.owner}/${params.repo}`;
         return HttpResponse.json(
             Object.values(pulls).filter((pr) => pr.head.label === head && pr.html_url.includes(repo)),
@@ -88,8 +93,10 @@ const server = setupServer(
     }),
     github.query("OutstandingWorkBatch", ({ variables }) => {
         const data: Record<string, unknown> = {};
+        const asked: string[] = [];
         for (let n = 0; `number${n}` in variables; n++) {
             const key = `${variables[`owner${n}`]}/${variables[`name${n}`]}#${variables[`number${n}`]}`;
+            asked.push(key);
             const viewer = variables.withViewer ? String(variables.viewer) : null;
             data[`pr${n}`] = {
                 pullRequest: batchPullRequest(
@@ -101,6 +108,7 @@ const server = setupServer(
                 ),
             };
         }
+        requests.push(`batch ${asked.join(",")}`);
         return HttpResponse.json({ data });
     }),
     github.query("ChangeProbe", () =>
@@ -117,6 +125,7 @@ const server = setupServer(
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
 afterEach(() => {
     restReads.length = 0;
+    requests.length = 0;
     server.resetHandlers();
     vi.restoreAllMocks();
 });
@@ -230,5 +239,132 @@ describe("loadDashboard", () => {
             ),
         );
         await expect(loadDashboard(createGitHubClient({ token: "t" }), "alice")).rejects.toMatchObject({ status: 422 });
+    });
+});
+
+describe("updateDashboard", () => {
+    const client = createGitHubClient({ token: "t" });
+    const id = (repo: string, number: number) => searchHit(repo, number).node_id;
+    const numbers = (prs: readonly { number: number }[]) => prs.map((pr) => pr.number);
+
+    /** Answers the batch with `changes` to these PRs, and their `state` when given. */
+    const change = (changes: Record<string, Partial<ReturnType<typeof pullJson>>>, state = "OPEN") =>
+        server.use(
+            github.query("OutstandingWorkBatch", ({ variables }) => {
+                const data: Record<string, unknown> = {};
+                const asked: string[] = [];
+                for (let n = 0; `number${n}` in variables; n++) {
+                    const key = `${variables[`owner${n}`]}/${variables[`name${n}`]}#${variables[`number${n}`]}`;
+                    asked.push(key);
+                    const pull = pulls[key];
+                    const changed = pull && { ...pull, ...changes[key] };
+                    const viewer = variables.withViewer ? String(variables.viewer) : null;
+                    data[`pr${n}`] = {
+                        pullRequest: {
+                            ...batchPullRequest(changed, reviews[key] ?? [], threads[key] ?? [], viewer, true),
+                            state,
+                        },
+                    };
+                }
+                requests.push(`batch ${asked.join(",")}`);
+                return HttpResponse.json({ data });
+            }),
+        );
+
+    const load = async () => {
+        const data = await loadDashboard(client, "alice");
+        requests.length = 0;
+        return data;
+    };
+
+    it("reads only the changed PR and the parents of its repository's stacks, and keeps the rest", async () => {
+        const before = await load();
+        change({
+            "acme/widgets#11": {
+                title: "Mount the gears",
+                labels: [{ name: "backend", color: "ff0000" }],
+                mergeable: false,
+                updated_at: "2026-11-27T10:00:00Z",
+            },
+        });
+        const after = await updateDashboard(client, "alice", before, [id("acme/widgets", 11)]);
+
+        expect(requests).toEqual(["batch acme/widgets#11", "head acme:base-work"]);
+        // The newest update comes first, as the search would list it.
+        expect(numbers(after?.mine ?? [])).toEqual([11, 12, 13, 21]);
+        const [mid, tip] = after?.mine ?? [];
+        expect(mid).toMatchObject({
+            title: "Mount the gears",
+            labels: [{ name: "backend" }],
+            conflicting: true,
+            reviewState: "APPROVED",
+            updated_at: "2026-11-27T10:00:00Z",
+        });
+        expect(tip).toMatchObject({ unresolved: 1, autoMerge: { method: "squash" } });
+        expect(tip?.stackNode?.stack?.ordered.map((node) => node.title)).toEqual([
+            "Change 10",
+            "Mount the gears",
+            "Change 12",
+        ]);
+        expect(after?.waiting).toEqual(before.waiting);
+        expect(after?.reviewed).toEqual(before.reviewed);
+        expect(after?.loadedAt).toBe(before.loadedAt);
+        // What was shown before is left as it was.
+        expect(numbers(before.mine)).toEqual([12, 11, 13, 21]);
+    });
+
+    it("gives what loading everything would", async () => {
+        const before = await load();
+        const after = await updateDashboard(client, "alice", before, [
+            id("acme/widgets", 12),
+            id("acme/gadgets", 30),
+            id("acme/widgets", 40),
+        ]);
+        const { mine, waiting, reviewed, repoNodes } = await loadDashboard(client, "alice");
+        expect(after?.mine.map((pr) => pr.stackNode)).toEqual(mine.map((pr) => pr.stackNode));
+        expect(after).toMatchObject({ waiting, repoNodes });
+        expect(after?.reviewed.map((pr) => pr.myVerdict)).toEqual(reviewed.map((pr) => pr.myVerdict));
+    });
+
+    it("keeps the last known conflicts while GitHub works them out again", async () => {
+        const before = await load();
+        const ids = [id("acme/widgets", 11)];
+        change({ "acme/widgets#11": { mergeable: false } });
+        const conflicting = await updateDashboard(client, "alice", before, ids);
+        change({ "acme/widgets#11": { mergeable: null as unknown as boolean } });
+        const after = conflicting && (await updateDashboard(client, "alice", conflicting, ids));
+        expect(after?.mine.find((pr) => pr.number === 11)?.conflicting).toBe(true);
+    });
+
+    it("restacks a PR whose base changed", async () => {
+        const before = await load();
+        const main = pullJson("acme/widgets", 12, "tip", "main").base;
+        change({ "acme/widgets#12": { base: main } });
+        const after = await updateDashboard(client, "alice", before, [id("acme/widgets", 12)]);
+        const tip = after?.mine.find((pr) => pr.number === 12);
+        expect(tip?.stackNode?.stack?.size).toBe(1);
+        expect(after?.mine.find((pr) => pr.number === 11)?.stackNode?.stack?.size).toBe(2);
+    });
+
+    it("drops a PR that was merged or closed, before the search does", async () => {
+        const before = await load();
+        change({}, "MERGED");
+        const after = await updateDashboard(client, "alice", before, [id("acme/widgets", 13), id("acme/gadgets", 30)]);
+        expect(numbers(after?.mine ?? [])).toEqual([12, 11, 21]);
+        expect(after?.waiting).toEqual([]);
+        expect(after?.repoNodes.some((node) => node.number === 13)).toBe(false);
+    });
+
+    it("leaves it to a full load when it cannot tell or too much changed", async () => {
+        const before = await load();
+        expect(await updateDashboard(client, "alice", before, ["PR_unknown"])).toBeNull();
+        const many = Array.from({ length: 11 }, (_, n) => `PR_${n}`);
+        expect(await updateDashboard(client, "alice", before, many)).toBeNull();
+        expect(requests).toEqual([]);
+
+        // gadgets#21 is one the batch answers without details.
+        expect(await updateDashboard(client, "alice", before, [id("acme/gadgets", 21)])).toBeNull();
+        const unread = { ...before, source: { ...before.source, mine: { ...before.source.mine, work: null } } };
+        expect(await updateDashboard(client, "alice", unread, [id("acme/widgets", 11)])).toBeNull();
     });
 });

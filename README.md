@@ -36,9 +36,10 @@ made each PR. GitHub data never passes through the server.
 - Draft state, with filters for all / ready / draft
 - Age filter: recently updated (last two weeks) or all time
 - Collapsible feature, repository and stack sections, remembered across reloads
-- Live refresh (the default): a cheap check every 15 seconds, and a full refresh only when
-  something changed; or a fixed auto-refresh of 1m, 5m, 30m, 1h, or on tab focus
-- Every refresh, manual or automatic, shows a progress strip across the top of the window,
+- Live refresh (the default): a cheap check every 15 seconds that reads only the PRs that
+  changed again, in place, and refreshes everything only when that is not enough; or a fixed
+  auto-refresh of 1m, 5m, 30m, 1h, or on tab focus
+- Every full refresh, manual or automatic, shows a progress strip across the top of the window,
   a spinner in the Refresh button, and how far each phase has got
   (`Loading... repositories 3/8 · reviews 12/40 · comments 20/40`) where `Updated ... ago`
   sits; the previous list stays on screen, faded, until it lands
@@ -471,8 +472,15 @@ titles, branch names and bodies all come from responses already being fetched.
 In live mode the change check is one GraphQL query (1 point of the 5,000-an-hour budget) every
 15 seconds while the tab is visible, about 240 points an hour. It compares which PRs each tab
 holds and each one's last update, head commit, mergeability, review decision, draft state and
-merge-queue position; a new or closed PR can take a minute to show, since GitHub's search index
+merge-queue position; a new PR can take a minute to show, since GitHub's search index
 lags behind. A check run finishing does not count as a change, as the dashboard shows no CI.
+
+When the check finds that some PRs changed, only those are read again: one GraphQL query for each tab
+that lists one of them, plus the lookups of the colleague PRs under the stacks in their repositories.
+Everything is refreshed instead when a tab gained or lost a PR, when more than 10 PRs changed at once,
+or when GitHub did not answer for one of them. The check does not see everything the list shows (a
+colleague's PR under your stack changing, for one), so the first change more than 10 minutes after the
+last full refresh is followed by another.
 
 Opening a PR costs one GraphQL query for its header, side panel, merge box, description, timeline and
 review threads, and one more per further 100 timeline events or threads (up to 1,000 of each), plus

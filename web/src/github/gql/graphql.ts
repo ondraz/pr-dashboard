@@ -311,7 +311,7 @@ export type ReviewThreadPageFragment = { pageInfo: { hasNextPage: boolean, endCu
           | { login: string }
          | null } | null> | null } } | null> | null };
 
-export type OutstandingWorkFragment = { isDraft: boolean, headRefOid: string, reviewThreads: { pageInfo: { hasNextPage: boolean, endCursor: string | null }, nodes: Array<{ isResolved: boolean, comments: { totalCount: number, nodes: Array<{ state: PullRequestReviewCommentState, pullRequestReview: { id: string } | null, author:
+export type OutstandingWorkFragment = { state: PullRequestState, isDraft: boolean, headRefOid: string, reviewThreads: { pageInfo: { hasNextPage: boolean, endCursor: string | null }, nodes: Array<{ isResolved: boolean, comments: { totalCount: number, nodes: Array<{ state: PullRequestReviewCommentState, pullRequestReview: { id: string } | null, author:
             | { login: string }
             | { login: string }
             | { login: string }
@@ -341,7 +341,7 @@ export type OutstandingWorkFragment = { isDraft: boolean, headRefOid: string, re
         | { login: string }
         | { login: string }
         | { login: string }
-       | null } | null> | null } | null } & { number?: number, title?: string, url?: string, body?: string, updatedAt?: string, mergeable?: MergeableState, headRefName?: string, baseRefName?: string, author?:
+       | null } | null> | null } | null } & { number?: number, title?: string, url?: string, body?: string, updatedAt?: string, mergeable?: MergeableState, headRefName?: string, baseRefName?: string, labels?: { nodes: Array<{ name: string, color: string } | null> | null } | null, author?:
     | { login: string }
     | { login: string }
     | { login: string }
@@ -366,7 +366,7 @@ export type OutstandingWorkFragment = { isDraft: boolean, headRefOid: string, re
       | { login: string }
     , defaultBranchRef: { name: string } | null } | null };
 
-export type PullDetailFieldsFragment = { number: number, title: string, url: string, body: string, updatedAt: string, mergeable: MergeableState, headRefName: string, baseRefName: string, author:
+export type PullDetailFieldsFragment = { number: number, title: string, url: string, body: string, updatedAt: string, mergeable: MergeableState, headRefName: string, baseRefName: string, labels: { nodes: Array<{ name: string, color: string } | null> | null } | null, author:
     | { login: string }
     | { login: string }
     | { login: string }
@@ -1430,6 +1430,12 @@ export const PullDetailFieldsFragmentDoc = new TypedDocumentString(`
   body
   updatedAt
   mergeable
+  labels(first: 20) {
+    nodes {
+      name
+      color
+    }
+  }
   author {
     login
   }
@@ -1493,6 +1499,7 @@ export const OutstandingWorkFragmentDoc = new TypedDocumentString(`
     position
     state
   }
+  state
   isDraft
   headRefOid
   latestOpinionatedReviews(first: 100) {
@@ -1552,6 +1559,12 @@ fragment PullDetailFields on PullRequest {
   body
   updatedAt
   mergeable
+  labels(first: 20) {
+    nodes {
+      name
+      color
+    }
+  }
   author {
     login
   }

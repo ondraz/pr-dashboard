@@ -1,14 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readChangeFingerprint } from "../github/changeCheck.ts";
 import type { GitHubClient } from "../github/client.ts";
-import { type DashboardData, fetchViewerLogin, loadDashboard } from "../github/dashboard.ts";
-import { ChangeFingerprint } from "../logic/fingerprint.ts";
+import { type DashboardData, fetchViewerLogin, loadDashboard, updateDashboard } from "../github/dashboard.ts";
+import { ChangeFingerprint, changedPrs } from "../logic/fingerprint.ts";
 import { LiveCheck } from "../logic/liveCheck.ts";
 import { type RefreshMode, refreshInterval } from "../logic/refresh.ts";
 import type { PrSessions } from "../sessions.ts";
 import type { Credentials } from "./AuthProvider.tsx";
-import { useServices } from "./services.tsx";
+import { type Services, useServices } from "./services.tsx";
 import { useLiveTicks } from "./useLiveTicks.ts";
 
 export interface DashboardView extends DashboardData {
@@ -36,12 +36,40 @@ export interface Dashboard {
 
 let nextSessionId = 0;
 
+// The change check cannot see everything the list shows, such as an update to a colleague's PR under a
+// stack. Once this long has passed since everything was read, the next change reads it all again.
+const FULL_LOAD_MS = 10 * 60_000;
+
+const dashboardKey = (sessionId: number | undefined) => ["dashboard", sessionId] as const;
+
+/** `shown` with the `changed` PRs and the local sessions read again, or null when everything has to be. */
+async function updateChanged(
+    services: Services,
+    { client }: GitHubSession,
+    shown: DashboardView,
+    changed: string[] | null,
+): Promise<DashboardView | null> {
+    if (!changed) return null;
+    try {
+        const [updated, sessions] = await Promise.all([
+            updateDashboard(client, shown.login, shown, changed),
+            services.fetchSessions(),
+        ]);
+        return updated && { ...updated, login: shown.login, sessions };
+    } catch (error) {
+        console.warn("Failed to update the changed PRs, loading everything:", error);
+        return null;
+    }
+}
+
 /**
  * The three tabs' data for one set of credentials, refreshed as `mode` says: on a fixed interval, whenever the
- * tab becomes visible ("on access"), or in live mode whenever the cheap change check sees a change.
+ * tab becomes visible ("on access"), or in live mode whenever the cheap change check sees a change,
+ * when only the PRs that changed are read again if that is enough.
  */
 export function useDashboard(credentials: Credentials | null, mode: RefreshMode): Dashboard {
     const services = useServices();
+    const queryClient = useQueryClient();
     const session = useMemo<GitHubSession | null>(
         () =>
             credentials
@@ -61,7 +89,7 @@ export function useDashboard(credentials: Credentials | null, mode: RefreshMode)
     const interval = refreshInterval(mode);
 
     const query = useQuery({
-        queryKey: ["dashboard", session?.id],
+        queryKey: dashboardKey(session?.id),
         enabled: !!session,
         queryFn: async (): Promise<DashboardView> => {
             if (!session) throw new Error("Not signed in");
@@ -97,10 +125,22 @@ export function useDashboard(credentials: Credentials | null, mode: RefreshMode)
                 ? new LiveCheck({
                       probe: () => readChangeFingerprint(session.client, session.login ?? "", session.fingerprint),
                       busy: () => fetchingRef.current,
-                      onChange: () => void refetchRef.current(),
+                      onChange: async (now, baseline) => {
+                          const key = dashboardKey(session.id);
+                          const shown = queryClient.getQueryData<DashboardView>(key);
+                          const updated = shown
+                              ? await updateChanged(services, session, shown, changedPrs(baseline, now))
+                              : null;
+                          // A refresh that started or finished meanwhile knows better.
+                          if (fetchingRef.current || queryClient.getQueryData(key) !== shown) return;
+                          if (updated) {
+                              queryClient.setQueryData<DashboardView>(key, { ...updated, fingerprint: now });
+                          }
+                          if (!updated || Date.now() - updated.loadedAt > FULL_LOAD_MS) void refetchRef.current();
+                      },
                   })
                 : null,
-        [session],
+        [session, queryClient, services],
     );
 
     useEffect(() => {
