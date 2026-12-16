@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PrSession } from "../../../shared/sessions.ts";
-import { ChangeFingerprint, type ProbeData, type PrProbe, prFingerprint } from "./fingerprint.ts";
+import { ChangeFingerprint, changedPrs, type ProbeData, type PrProbe, prFingerprint } from "./fingerprint.ts";
 import { labelColor } from "./labels.ts";
 import { RefreshProgress } from "./progress.ts";
 import { LINK_PROMPT_LIMIT, newSessionLinks, resumeLink, sessionLink } from "./sessionLinks.ts";
@@ -191,6 +191,29 @@ describe("ChangeFingerprint", () => {
         expect(fingerprint.read(data({ issueCount: 1, nodes: [{}, null] }))).toBe(
             fingerprint.read(data({ issueCount: 1, nodes: [] })),
         );
+    });
+});
+
+describe("changedPrs", () => {
+    const node = (id: string, updatedAt = "2026-11-27T10:00:00Z") => ({ id, updatedAt });
+    const read = (mine: string[], requested: string[], updated: string[] = []) => {
+        const tab = (ids: string[]) => ({
+            issueCount: ids.length,
+            nodes: ids.map((id) => node(id, updated.includes(id) ? "2026-11-27T11:00:00Z" : undefined)),
+        });
+        return new ChangeFingerprint().read({ mine: tab(mine), requested: tab(requested) });
+    };
+
+    it("names the PRs that differ, in any tab, once each", () => {
+        expect(changedPrs(read(["A", "B"], ["C"]), read(["B", "A"], ["C"], ["B", "C"]))).toEqual(["B", "C"]);
+        expect(changedPrs(read(["A"], ["A"]), read(["A"], ["A"], ["A"]))).toEqual(["A"]);
+    });
+
+    it("gives up when a tab gained, lost or swapped a PR", () => {
+        expect(changedPrs(read(["A"], []), read(["A", "B"], []))).toBeNull();
+        expect(changedPrs(read(["A", "B"], []), read(["A"], []))).toBeNull();
+        expect(changedPrs(read(["A"], []), read(["B"], []))).toBeNull();
+        expect(changedPrs(read(["A"], []), read([], ["A"]))).toBeNull();
     });
 });
 

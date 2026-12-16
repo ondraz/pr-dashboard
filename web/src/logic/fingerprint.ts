@@ -56,6 +56,26 @@ export class ChangeFingerprint {
     }
 }
 
+/**
+ * The ids of the PRs that differ between two reads of a `ChangeFingerprint`, or null when a tab
+ * gained or lost one, which only reading the searches again can show.
+ */
+export function changedPrs(before: string, now: string): string[] | null {
+    type Read = [issueCount: number, prs: [id: string, ...rest: unknown[]][]][];
+    const then: Read = JSON.parse(before);
+    const changed = new Set<string>();
+    for (const [tab, [issueCount, prs]] of (JSON.parse(now) as Read).entries()) {
+        const [countThen, prsThen] = then[tab] ?? [0, []];
+        if (issueCount !== countThen || prs.length !== prsThen.length) return null;
+        // Both are sorted by id, so the same PRs sit at the same places.
+        for (const [i, pr] of prs.entries()) {
+            if (pr[0] !== prsThen[i]?.[0]) return null;
+            if (JSON.stringify(pr) !== JSON.stringify(prsThen[i])) changed.add(pr[0]);
+        }
+    }
+    return [...changed];
+}
+
 /** The fields of one PR its live check reads. */
 export interface PrProbe {
     updatedAt: string;

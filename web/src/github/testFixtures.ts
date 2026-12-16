@@ -42,6 +42,7 @@ export function pullJson(
         mergeable: true,
         updated_at: "2026-11-25T10:00:00Z",
         user: { login: "alice" },
+        labels: [] as { name: string; color: string }[],
         requested_reviewers: [],
         auto_merge: null,
         head: side(head),
@@ -78,6 +79,7 @@ export function outstanding(
         reviewThreads: { pageInfo: { hasNextPage: nextCursor !== null, endCursor: nextCursor }, nodes: threads },
         reviews: { nodes: reviews },
         mergeQueueEntry,
+        state: "OPEN",
         isDraft,
         headRefOid,
         latestOpinionatedReviews: { nodes: verdicts },
@@ -102,6 +104,7 @@ export function pullDetailFields(pull: ReturnType<typeof pullJson>) {
         updatedAt: pull.updated_at,
         mergeable: pull.mergeable === true ? "MERGEABLE" : pull.mergeable === false ? "CONFLICTING" : "UNKNOWN",
         author: pull.user,
+        labels: { nodes: pull.labels },
         reviewRequests: {
             nodes: (pull.requested_reviewers as { login: string }[]).map((user) => ({ requestedReviewer: user })),
         },

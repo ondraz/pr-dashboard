@@ -275,6 +275,7 @@ describe("pullDetailOf", () => {
             mergeable: false,
             requested_reviewers: [{ login: "bob" }],
             auto_merge: { merge_method: "squash", enabled_by: { login: "alice" } },
+            labels: [{ name: "backend", color: "ff0000" }],
         }),
     ) as Parameters<typeof pullDetailOf>[0];
 
@@ -288,6 +289,7 @@ describe("pullDetailOf", () => {
             mergeable: false,
             updated_at: "2026-11-25T10:00:00Z",
             user: { login: "alice" },
+            labels: [{ name: "backend", color: "ff0000" }],
             requested_reviewers: [{ login: "bob" }],
             auto_merge: { merge_method: "squash", enabled_by: { login: "alice" } },
             head: { label: "acme:tip", ref: "tip", repo: { full_name: "acme/widgets" } },

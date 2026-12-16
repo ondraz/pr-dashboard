@@ -495,6 +495,61 @@ describe("ListPage", () => {
         server.events.removeListener("request:start", countSearches);
     });
 
+    it("reads only the PR that changed in live mode, without a full refresh", async () => {
+        localStorage.setItem("refresh_interval", "live");
+        let searches = 0;
+        let probes = 0;
+        const countSearches = ({ request }: { request: Request }) => {
+            if (request.url.includes("/search/issues")) searches++;
+        };
+        server.events.on("request:start", countSearches);
+        const probed = (hit: (typeof mineHits)[number], updatedAt: string) => ({ id: hit.node_id, updatedAt });
+        server.use(
+            github.query("ChangeProbe", ({ variables }) => {
+                const data: Record<string, unknown> = {};
+                if (variables.withMine) {
+                    probes++;
+                    const nodes = mineHits.map((hit) =>
+                        probed(hit, probes > 1 && hit.number === 13 ? "2026-11-27T11:00:00Z" : hit.updated_at),
+                    );
+                    data.mine = { issueCount: nodes.length, nodes };
+                }
+                if (variables.withRequested) data.requested = { issueCount: 0, nodes: [] };
+                if (variables.withReviewed) data.reviewed = { issueCount: 0, nodes: [] };
+                return HttpResponse.json({ data });
+            }),
+        );
+        renderPage();
+        await loaded();
+        expect(searches).toBe(3);
+
+        const asked: unknown[] = [];
+        server.use(
+            github.query("OutstandingWorkBatch", ({ variables }) => {
+                asked.push(variables.number0, variables.number1);
+                const pull = { ...pulls["acme/widgets#13"], title: "GEAR-5: rename the endpoint" };
+                return HttpResponse.json({
+                    data: {
+                        pr0: {
+                            pullRequest: batchPullRequest(pull as ReturnType<typeof pullJson>, [], [], null, true),
+                        },
+                    },
+                });
+            }),
+        );
+        document.dispatchEvent(new Event("visibilitychange"));
+        expect(await screen.findByText("GEAR-5: rename the endpoint")).toBeTruthy();
+        expect(screen.getByText("Turn the gears")).toBeTruthy();
+        expect(asked).toEqual([13, undefined]);
+
+        // What was read is the new baseline, so the same answer again changes nothing.
+        document.dispatchEvent(new Event("visibilitychange"));
+        await waitFor(() => expect(probes).toBe(3));
+        expect(asked).toHaveLength(2);
+        expect(searches).toBe(3);
+        server.events.removeListener("request:start", countSearches);
+    });
+
     it("switches the refresh mode and remembers it", async () => {
         renderPage();
         await loaded();
