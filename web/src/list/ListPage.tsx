@@ -5,11 +5,13 @@ import { useDashboardState } from "../app/DashboardProvider.tsx";
 import { useRememberListEntry } from "../app/listReturn.tsx";
 import { SignIn } from "../app/SignIn.tsx";
 import type { DashboardView } from "../app/useDashboard.ts";
+import { type AuthorFilter, authorCounts, filterAuthors } from "../logic/authors.ts";
 import { type AgeFilter, applyFilters, type StatusFilter } from "../logic/filters.ts";
 import { featureId, listLayout } from "../logic/layout.ts";
 import { REFRESH_MODES, type RefreshMode } from "../logic/refresh.ts";
 import { TABS, type Tab } from "../logic/tabs.ts";
 import { timeAgo } from "../logic/time.ts";
+import { AuthorBar } from "./AuthorBar.tsx";
 import { useSetCollapsed } from "./collapse.tsx";
 import { type Grouping, useListView } from "./listView.ts";
 import { MineList } from "./MineList.tsx";
@@ -143,6 +145,7 @@ function TabContent({
     tab,
     status,
     age,
+    authors,
     grouping,
     onShowFeature,
 }: {
@@ -150,16 +153,25 @@ function TabContent({
     tab: Tab;
     status: StatusFilter;
     age: AgeFilter;
+    authors: AuthorFilter;
     grouping: Grouping;
     onShowFeature: (key: string) => void;
 }) {
     const now = Date.now();
     const filters = { status, age };
+    if (tab !== "mine") {
+        const anyone = applyFilters(tab === "reviews" ? data.waiting : data.reviewed, filters, now);
+        if (anyone.length && !filterAuthors(anyone, authors).length) {
+            return <div className="empty">The author filter hides every pull request here.</div>;
+        }
+    }
     if (tab === "reviews") {
-        return <WaitingList prs={applyFilters(data.waiting, filters, now)} sessions={data.sessions} now={now} />;
+        const prs = filterAuthors(applyFilters(data.waiting, filters, now), authors);
+        return <WaitingList prs={prs} sessions={data.sessions} now={now} />;
     }
     if (tab === "reviewed") {
-        return <ReviewedList prs={applyFilters(data.reviewed, filters, now)} sessions={data.sessions} now={now} />;
+        const prs = filterAuthors(applyFilters(data.reviewed, filters, now), authors);
+        return <ReviewedList prs={prs} sessions={data.sessions} now={now} />;
     }
     const layout = listLayout(applyFilters(data.mine, filters, now), data.repoNodes, grouping);
     return (
@@ -179,7 +191,7 @@ export function ListPage() {
     const setCollapsed = useSetCollapsed();
     const auth = useAuth();
     const { credentials } = auth;
-    const { tab, setTab, status, setStatus, age, setAge, grouping, setGrouping } = useListView();
+    const { tab, setTab, status, setStatus, age, setAge, grouping, setGrouping, authors, setAuthors } = useListView();
     const [scrollTo, setScrollTo] = useState<string | null>(null);
     const dashboard = useDashboardState();
     useRememberListEntry();
@@ -191,10 +203,16 @@ export function ListPage() {
         const filters = { status, age };
         return {
             mine: applyFilters(data.mine, filters).length,
-            reviews: applyFilters(data.waiting, filters).length,
-            reviewed: applyFilters(data.reviewed, filters).length,
+            reviews: filterAuthors(applyFilters(data.waiting, filters), authors).length,
+            reviewed: filterAuthors(applyFilters(data.reviewed, filters), authors).length,
         };
-    }, [data, status, age]);
+    }, [data, status, age, authors]);
+
+    const tabAuthors = useMemo(() => {
+        if (!data || tab === "mine") return [];
+        const prs = applyFilters(tab === "reviews" ? data.waiting : data.reviewed, { status, age });
+        return authorCounts(prs, authors);
+    }, [data, tab, status, age, authors]);
 
     useEffect(() => {
         if (!scrollTo) return;
@@ -270,6 +288,7 @@ export function ListPage() {
                 tab={tab}
                 status={status}
                 age={age}
+                authors={authors}
                 grouping={grouping}
                 onShowFeature={showFeature}
             />
@@ -329,6 +348,9 @@ export function ListPage() {
                                 </span>
                             )}
                         </div>
+                        {tab !== "mine" && (
+                            <AuthorBar key={tab} counts={tabAuthors} filter={authors} onChange={setAuthors} />
+                        )}
                     </>
                 )}
                 {showList ? (

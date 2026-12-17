@@ -719,6 +719,58 @@ body {
     color: var(--color-btn-text);
 }
 
+.author-bar {
+    flex-wrap: wrap;
+}
+
+.author-chip {
+    display: inline-flex;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    color: var(--color-text-secondary);
+}
+
+.author-chip button {
+    background: none;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+    font-size: 13px;
+    padding: 5px 10px;
+}
+
+.author-chip .author-hide {
+    border-left: 1px solid var(--color-border);
+    padding: 5px 8px;
+}
+
+.author-chip button:hover {
+    color: var(--color-text);
+}
+
+.author-count {
+    font-variant-numeric: tabular-nums;
+    opacity: 0.75;
+}
+
+.author-chip.only {
+    background: var(--color-accent);
+    border-color: var(--color-accent);
+}
+
+.author-chip.only,
+.author-chip.only button:hover {
+    color: var(--color-btn-text);
+}
+
+.author-chip.hide .author-name {
+    text-decoration: line-through;
+}
+
+.author-chip.hide .author-hide {
+    color: var(--color-unresolved-text);
+}
+
 .tab-bar {
     display: flex;
     gap: 4px;
