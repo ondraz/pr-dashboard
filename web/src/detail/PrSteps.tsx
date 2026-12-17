@@ -32,14 +32,14 @@ function Step({ url, label, shortcut }: { url: string | null; label: string; sho
 /** The PRs either side of this one in the list as it is filtered and grouped, and `[` / `]` to open them. */
 export function PrSteps({ url }: { url: string }) {
     const { data } = useDashboardState();
-    const { tab, status, age, grouping } = useListView();
+    const { tab, status, age, grouping, authors } = useListView();
     const navigate = useNavigate();
     const { previous, next } = useMemo(
         () =>
             data
-                ? neighbours(listOrder(data, { tab, filters: { status, age }, grouping }), url)
+                ? neighbours(listOrder(data, { tab, filters: { status, age }, grouping, authors }), url)
                 : { previous: null, next: null },
-        [data, tab, status, age, grouping, url],
+        [data, tab, status, age, grouping, authors, url],
     );
 
     const go = (target: string | null) => {

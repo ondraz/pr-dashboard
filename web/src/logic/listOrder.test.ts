@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ALL_AUTHORS } from "./authors.ts";
 import { featureKey } from "./feature.ts";
 import { listOrder, neighbours } from "./listOrder.ts";
 import { buildStackIndex, type StackNode } from "./stacks.ts";
@@ -92,7 +93,7 @@ const all = { status: "all" as const, age: "all" as const };
 
 describe("listOrder", () => {
     it("follows the list by repo: stacks tip first, colleagues' PRs left out", () => {
-        expect(listOrder(data, { tab: "mine", filters: all, grouping: "repo" }, NOW)).toEqual([
+        expect(listOrder(data, { tab: "mine", filters: all, grouping: "repo", authors: ALL_AUTHORS }, NOW)).toEqual([
             url("acme/widgets", 2),
             url("acme/widgets", 1),
             url("acme/widgets", 3),
@@ -101,7 +102,7 @@ describe("listOrder", () => {
     });
 
     it("puts cross-repo sets first when grouped by feature", () => {
-        expect(listOrder(data, { tab: "mine", filters: all, grouping: "feature" }, NOW)).toEqual([
+        expect(listOrder(data, { tab: "mine", filters: all, grouping: "feature", authors: ALL_AUTHORS }, NOW)).toEqual([
             url("acme/gadgets", 21),
             url("acme/widgets", 3),
             url("acme/widgets", 2),
@@ -110,17 +111,31 @@ describe("listOrder", () => {
     });
 
     it("follows the review tabs and the filters", () => {
-        expect(listOrder(data, { tab: "reviews", filters: all, grouping: "repo" }, NOW)).toEqual([
+        expect(listOrder(data, { tab: "reviews", filters: all, grouping: "repo", authors: ALL_AUTHORS }, NOW)).toEqual([
             url("acme/widgets", 40),
             url("acme/gadgets", 30),
         ]);
         expect(
-            listOrder(data, { tab: "reviews", filters: { status: "open", age: "all" }, grouping: "repo" }, NOW),
+            listOrder(
+                data,
+                { tab: "reviews", filters: { status: "open", age: "all" }, grouping: "repo", authors: ALL_AUTHORS },
+                NOW,
+            ),
         ).toEqual([url("acme/gadgets", 30)]);
-        expect(listOrder(data, { tab: "reviewed", filters: all, grouping: "repo" }, NOW)).toEqual([
-            url("acme/widgets", 51),
-            url("acme/widgets", 50),
-        ]);
+        expect(listOrder(data, { tab: "reviewed", filters: all, grouping: "repo", authors: ALL_AUTHORS }, NOW)).toEqual(
+            [url("acme/widgets", 51), url("acme/widgets", 50)],
+        );
+    });
+
+    it("applies the author filter to the review tabs only", () => {
+        const authored = {
+            ...data,
+            waiting: data.waiting.map((pr) => ({ ...pr, user: { login: pr.number === 30 ? "bob" : "carol" } })),
+        };
+        const view = { filters: all, grouping: "repo" as const, authors: { mode: "hide" as const, authors: ["bob"] } };
+        expect(listOrder(authored, { ...view, tab: "reviews" }, NOW)).toEqual([url("acme/widgets", 40)]);
+        const onlyBob = { ...view, tab: "mine" as const, authors: { mode: "only" as const, authors: ["bob"] } };
+        expect(listOrder(authored, onlyBob, NOW)).toHaveLength(4);
     });
 });
 
@@ -144,12 +159,9 @@ describe("listOrder on a stack waiting for review", () => {
             ...data,
             waiting: [...data.waiting, waiting(61, "2026-11-20T00:00:00Z"), waiting(62, "2026-11-19T00:00:00Z")],
         };
-        expect(listOrder(withStack, { tab: "reviews", filters: all, grouping: "repo" }, NOW)).toEqual([
-            url("acme/widgets", 40),
-            url("acme/gadgets", 30),
-            url("acme/tools", 62),
-            url("acme/tools", 61),
-        ]);
+        expect(
+            listOrder(withStack, { tab: "reviews", filters: all, grouping: "repo", authors: ALL_AUTHORS }, NOW),
+        ).toEqual([url("acme/widgets", 40), url("acme/gadgets", 30), url("acme/tools", 62), url("acme/tools", 61)]);
     });
 });
 

@@ -35,6 +35,9 @@ made each PR. GitHub data never passes through the server.
   current filters; the selected tab is remembered across reloads
 - Draft state, with filters for all / ready / draft
 - Age filter: recently updated (last two weeks) or all time
+- Author filter on the two review tabs: click names to see only those authors' PRs, or the `×` beside
+  a name to see everyone else's; remembered across reloads. The eight authors with the most PRs
+  show first, the rest behind **+N more**
 - Collapsible feature, repository and stack sections, remembered across reloads
 - Live refresh (the default): a cheap check every 15 seconds, and a full refresh only when
   something changed; or a fixed auto-refresh of 1m, 5m, 30m, 1h, or on tab focus

@@ -1,3 +1,4 @@
+import { type AuthorFilter, filterAuthors } from "./authors.ts";
 import { applyFilters, type ListFilters } from "./filters.ts";
 import { type LayoutPr, listLayout, type Row, type StackedPr, stackedRepos } from "./layout.ts";
 import { type MyReviewStanding, reviewedGroups } from "./reviews.ts";
@@ -9,12 +10,15 @@ interface Listed {
     repoFullName: string;
     isDraft: boolean;
     updated_at: string;
+    user?: { login?: string } | null;
 }
 
 export interface ListView {
     tab: Tab;
     filters: ListFilters;
     grouping: "repo" | "feature";
+    /** Applies to the review tabs only; the other one holds just the viewer's PRs. */
+    authors: AuthorFilter;
 }
 
 export interface ListedPrs<M, W, R> {
@@ -42,12 +46,12 @@ export function listOrder<
     R extends Listed & Pick<MyReviewStanding, "myVerdict" | "updatedSinceReview">,
 >(data: ListedPrs<M, W, R>, view: ListView, now: number = Date.now()): string[] {
     if (view.tab === "reviews") {
-        return stackedRepos(applyFilters(data.waiting, view.filters, now)).flatMap(({ body }) => rowUrls(body.rows));
+        const waiting = filterAuthors(applyFilters(data.waiting, view.filters, now), view.authors);
+        return stackedRepos(waiting).flatMap(({ body }) => rowUrls(body.rows));
     }
     if (view.tab === "reviewed") {
-        return reviewedGroups(applyFilters(data.reviewed, view.filters, now)).flatMap(({ prs }) =>
-            prs.map((pr) => pr.html_url),
-        );
+        const reviewed = filterAuthors(applyFilters(data.reviewed, view.filters, now), view.authors);
+        return reviewedGroups(reviewed).flatMap(({ prs }) => prs.map((pr) => pr.html_url));
     }
     const layout = listLayout(applyFilters(data.mine, view.filters, now), data.repoNodes, view.grouping);
     return [

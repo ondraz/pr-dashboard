@@ -437,6 +437,49 @@ describe("ListPage", () => {
         expect(stack.closest(".repo-group")?.querySelector(".repo-pr-count")?.textContent).toBe("2");
     });
 
+    it("shows only the picked authors, or everyone but them, and remembers it", async () => {
+        const waiting = [
+            searchHit("acme/gadgets", 30, { title: "Fix the gadget", user: { login: "bob" } }),
+            searchHit("acme/widgets", 50, { title: "Oil the widget", user: { login: "carol" } }),
+            searchHit("acme/widgets", 51, { title: "Paint the widget", user: { login: "dave" } }),
+        ];
+        server.use(
+            http.get(`${API}/search/issues`, ({ request }) => {
+                const q = new URL(request.url).searchParams.get("q") ?? "";
+                const items = q.includes("author:alice") && !q.includes("-author:alice") ? mineHits : waiting;
+                return HttpResponse.json({ total_count: items.length, incomplete_results: false, items });
+            }),
+        );
+        renderPage();
+        await loaded();
+        expect(screen.queryByRole("group", { name: "Authors" })).toBeNull();
+        const shown = () =>
+            waiting.map(({ title }) => title).filter((title) => screen.queryByRole("link", { name: title }));
+
+        fireEvent.click(tab(/Waiting for my review/));
+        fireEvent.click(screen.getByRole("button", { name: "bob 1" }));
+        expect(shown()).toEqual(["Fix the gadget"]);
+        fireEvent.click(screen.getByRole("button", { name: "carol 1" }));
+        expect(shown()).toEqual(["Fix the gadget", "Oil the widget"]);
+        expect(tab(/Waiting for my review/).textContent).toContain("2");
+        expect(tab(/My PRs/).textContent).toContain("4");
+
+        fireEvent.click(screen.getByRole("button", { name: "Hide carol" }));
+        expect(shown()).toEqual(["Fix the gadget", "Paint the widget"]);
+        expect(screen.getByRole("button", { name: "Hide carol" }).getAttribute("aria-pressed")).toBe("true");
+
+        cleanup();
+        renderPage();
+        await screen.findByRole("link", { name: "Fix the gadget" });
+        expect(shown()).toEqual(["Fix the gadget", "Paint the widget"]);
+
+        fireEvent.click(screen.getByRole("button", { name: "Hide bob" }));
+        fireEvent.click(screen.getByRole("button", { name: "Hide dave" }));
+        expect(screen.getByText("The author filter hides every pull request here.")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+        expect(shown()).toHaveLength(3);
+    });
+
     it("shows a failed load with the token form, and loads again with a new token", async () => {
         server.use(
             http.get(`${API}/user`, ({ request }) =>
