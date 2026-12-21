@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { featureKey } from "./feature.ts";
 import { applyFilters, byRepo } from "./filters.ts";
-import { buildFeatureGroups, type LayoutPr, listLayout, type Row, unresolvedTotal } from "./layout.ts";
+import { buildFeatureGroups, type LayoutPr, listLayout, type Row, reviewedLayout, unresolvedTotal } from "./layout.ts";
+import type { MyVerdict } from "./reviews.ts";
 import { buildStackIndex, type StackNode } from "./stacks.ts";
 import { pull } from "./testPulls.ts";
 
@@ -144,6 +145,47 @@ describe("feature grouping", () => {
 
     it("reads the same key from a Part-of line in different repositories", () => {
         expect(featureKey("One", "x", "Part-of: Big Move")?.key).toBe(featureKey("Two", "y", "part-of: big move")?.key);
+    });
+});
+
+describe("reviewedLayout", () => {
+    // bob's stack 1 <- 2 <- 3, all reviewed: 1 and 2 approved, 3 updated since the review; 4 on its own.
+    const index = buildStackIndex(
+        [
+            pull(1, "one", "main", { user: { login: "bob" }, updated_at: "2026-11-21T00:00:00Z" }),
+            pull(2, "two", "one", { user: { login: "bob" }, updated_at: "2026-11-25T00:00:00Z" }),
+            pull(3, "three", "two", { user: { login: "bob" }, updated_at: "2026-11-22T00:00:00Z" }),
+            pull(4, "four", "main", { user: { login: "carol" }, updated_at: "2026-11-24T00:00:00Z" }),
+        ],
+        "acme/widgets",
+    );
+    function reviewed(number: number, myVerdict: MyVerdict, updatedSinceReview: boolean) {
+        const node = index.get(number) as StackNode;
+        return { ...listed(node), myVerdict, updatedSinceReview };
+    }
+
+    it("draws a stack once, in the section of the member that needs the viewer most", () => {
+        const sections = reviewedLayout([
+            reviewed(1, "APPROVED", false),
+            reviewed(2, "APPROVED", false),
+            reviewed(3, "COMMENTED", true),
+            reviewed(4, "APPROVED", false),
+        ]);
+
+        expect(sections.map((section) => [section.status.key, rowSummary(section.rows), section.drawn.length])).toEqual(
+            [
+                ["updated", [[3, 2, 1]], 3],
+                ["approved", [4], 1],
+            ],
+        );
+    });
+
+    it("draws the stack members it does not list as context", () => {
+        const sections = reviewedLayout([reviewed(4, "APPROVED", false), reviewed(1, "APPROVED", false)]);
+
+        expect(sections.map((section) => [section.status.key, rowSummary(section.rows)])).toEqual([
+            ["approved", [4, ["ctx:3", "ctx:2", 1]]],
+        ]);
     });
 });
 

@@ -1,5 +1,6 @@
 import type { FeatureKey, FeatureKind } from "./feature.ts";
 import { byRepo, newestUpdate } from "./filters.ts";
+import { type MyReviewStanding, REVIEWED_STATUSES, type ReviewedStatus, reviewedStatus } from "./reviews.ts";
 import type { Stack, StackNode } from "./stacks.ts";
 
 /** The fields of a listed PR that drawing its stack reads. */
@@ -212,6 +213,40 @@ export function stackedRepos<P extends StackedPr>(filtered: readonly P[]): { rep
     return byRepo(filtered)
         .map(([repo, prs]) => ({ repo, body: repoBody(prs, renderedStacks, listed) }))
         .filter(({ body }) => body.rows.length > 0);
+}
+
+/** The fields of a reviewed PR that its section and its stack read. */
+export interface ReviewedStackedPr extends StackedPr, Pick<MyReviewStanding, "myVerdict" | "updatedSinceReview"> {}
+
+export interface ReviewedSection<P> extends RepoBody<P> {
+    status: { key: ReviewedStatus; label: string; text: string };
+}
+
+/**
+ * The reviewed tab's sections in display order, each newest update first, with stacks drawn as one
+ * chain. A stack sits in the first section any of its members belongs to, so it is drawn once and
+ * where it needs the viewer most; each member keeps its own badge. Empty sections are left out.
+ */
+export function reviewedLayout<P extends ReviewedStackedPr>(prs: readonly P[]): ReviewedSection<P>[] {
+    const rank = (pr: P) => REVIEWED_STATUSES.findIndex((status) => status.key === reviewedStatus(pr));
+    const stackRank = new Map<Stack, number>();
+    for (const pr of prs) {
+        const stack = pr.stackNode?.stack;
+        if (stack) stackRank.set(stack, Math.min(stackRank.get(stack) ?? rank(pr), rank(pr)));
+    }
+    const placement = (pr: P) => {
+        const stack = pr.stackNode?.stack;
+        return (stack ? stackRank.get(stack) : undefined) ?? rank(pr);
+    };
+
+    const listed = new Map(prs.map((pr) => [prKey(pr), pr]));
+    const renderedStacks = new Set<Stack>();
+    return REVIEWED_STATUSES.map((status, index) => {
+        const inSection = prs
+            .filter((pr) => placement(pr) === index)
+            .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+        return { status, ...repoBody(inSection, renderedStacks, listed) };
+    }).filter((section) => section.rows.length > 0);
 }
 
 /** The unresolved total of a group, so a collapsed section still says there is work in it. */

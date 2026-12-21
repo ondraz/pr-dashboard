@@ -31,8 +31,9 @@ made each PR. GitHub data never passes through the server.
   resolved; GitHub works mergeability out in the background after a push, so a fresh conflict
   can take one more refresh to appear
 - Tabs for your own PRs, PRs waiting for your review, and PRs you have reviewed that are
-  not merged yet (grouped by where your review stands), each with a count that follows the
-  current filters; the selected tab is remembered across reloads
+  not merged yet (grouped by where your review stands, with a stack drawn whole in the section
+  of the member that needs you most), each with a count that follows the current filters; the
+  selected tab is remembered across reloads
 - Draft state, with filters for all / ready / draft
 - Age filter: recently updated (last two weeks) or all time
 - Author filter on the two review tabs: click names to see only those authors' PRs, or the `×` beside
