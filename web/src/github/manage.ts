@@ -1,3 +1,4 @@
+import type { LandAction, MergeMethod } from "../logic/mergeActions.ts";
 import type { PrRoute } from "../logic/prRoute.ts";
 import { type GitHubClient, mutate, graphql as runGraphql, writeError } from "./client.ts";
 import type { PullRequestBranchUpdateMethod, PullRequestMergeMethod } from "./gql/graphql.ts";
@@ -315,5 +316,25 @@ export async function removeReviewRequest(
         });
     } catch (error) {
         throw writeError(error);
+    }
+}
+
+/** How to land a PR: what the confirmation asked for. */
+export interface Landing {
+    land: LandAction;
+    method: MergeMethod | null;
+    message: MergeMessage | null;
+}
+
+export function landPullRequest(client: GitHubClient, pr: ManagedPr, { land, method, message }: Landing) {
+    switch (land) {
+        case "merge":
+            return mergePullRequest(client, pr, method ?? "MERGE", message);
+        case "auto-merge":
+            return enableAutoMerge(client, pr, method ?? "MERGE", message);
+        case "enqueue":
+            return addToMergeQueue(client, pr);
+        case "queue-when-ready":
+            return enableAutoMerge(client, pr, null, null);
     }
 }

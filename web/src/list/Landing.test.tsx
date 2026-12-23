@@ -1,0 +1,260 @@
+// @vitest-environment jsdom
+import type { QueryClient } from "@tanstack/react-query";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { graphql as mockGraphql } from "msw/graphql";
+import { HttpResponse, http } from "msw/http";
+import { setupServer } from "msw/node";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuthApi } from "../app/auth.ts";
+import { batchPullRequest, pullJson, review, searchHit, thread } from "../github/testFixtures.ts";
+import { renderApp } from "../testApp.tsx";
+
+const API = "https://api.github.com";
+const github = mockGraphql.link(`${API}/graphql`);
+
+const signedIn: AuthApi = {
+    token: async () => ({ status: "signed-in", accessToken: "ghu_test", expiresAt: Date.now() + 8 * 3_600_000 }),
+    start: () => Promise.reject(new Error("unused")),
+    poll: () => Promise.reject(new Error("unused")),
+    signOut: async () => {},
+};
+
+// alice's PRs in widgets: the stack 1 <- 2 <- 3, all approved, and 4 on its own.
+const NUMBERS = [1, 2, 3, 4];
+let pulls: Record<number, ReturnType<typeof pullJson>>;
+let approved: Set<number>;
+let threads: Record<number, ReturnType<typeof thread>[]>;
+let live: Record<string, unknown>;
+let githubStack: number[] | null;
+let mergeResults: Record<string, unknown>[];
+const writes: Record<string, unknown>[] = [];
+
+const pending = { status: "pending", details: { message: "Working", uuid: "u-1" } };
+
+const server = setupServer(
+    http.get(`${API}/user`, () => HttpResponse.json({ login: "alice" })),
+    http.get(`${API}/search/issues`, ({ request }) => {
+        const mine = !/review(ed-by|-requested):/.test(new URL(request.url).searchParams.get("q") ?? "");
+        const items = mine ? NUMBERS.map((number) => searchHit("acme/widgets", number)) : [];
+        return HttpResponse.json({ total_count: items.length, incomplete_results: false, items });
+    }),
+    http.get(`${API}/repos/acme/widgets/pulls`, () => HttpResponse.json([])),
+    http.get(`${API}/repos/acme/widgets/stacks`, () =>
+        HttpResponse.json(
+            githubStack
+                ? [{ number: 90, open: true, pull_requests: githubStack.map((number) => ({ number, state: "open" })) }]
+                : [],
+        ),
+    ),
+    http.put(`${API}/repos/acme/widgets/pulls/:number/merge-async`, async ({ params, request }) => {
+        writes.push({ number: Number(params.number), ...((await request.json()) as object) });
+        return HttpResponse.json(pending, { status: 202 });
+    }),
+    http.get(`${API}/repos/acme/widgets/pulls/:number/merge-async/u-1`, () =>
+        HttpResponse.json(mergeResults.shift() ?? pending),
+    ),
+    github.query("OutstandingWorkBatch", ({ variables }) => {
+        const data: Record<string, unknown> = {};
+        for (let n = 0; `number${n}` in variables; n++) {
+            const number = Number(variables[`number${n}`]);
+            const reviews = approved.has(number) ? [review("bob", "APPROVED", "sha")] : [];
+            data[`pr${n}`] = {
+                pullRequest: batchPullRequest(pulls[number], reviews, threads[number] ?? [], null, true),
+            };
+        }
+        return HttpResponse.json({ data });
+    }),
+    github.query("LandingState", ({ variables }) =>
+        HttpResponse.json({
+            data: {
+                repository: {
+                    pullRequest: {
+                        id: `PR_${variables.number}`,
+                        number: variables.number,
+                        title: `Change ${variables.number}`,
+                        state: "OPEN",
+                        isDraft: false,
+                        baseRefName: "main",
+                        headRefOid: `head-${variables.number}`,
+                        mergeable: "MERGEABLE",
+                        mergeStateStatus: "CLEAN",
+                        mergeQueueEntry: null,
+                        autoMergeRequest: null,
+                        reviewThreads: { nodes: [] },
+                        viewerCanUpdate: true,
+                        viewerCanEditFiles: true,
+                        viewerCanUpdateBranch: false,
+                        viewerCanEnableAutoMerge: true,
+                        viewerCanDisableAutoMerge: false,
+                        viewerCanClose: true,
+                        viewerCanReopen: false,
+                        isMergeQueueEnabled: true,
+                        baseRepository: {
+                            mergeCommitAllowed: true,
+                            squashMergeAllowed: true,
+                            rebaseMergeAllowed: false,
+                            viewerDefaultMergeMethod: "SQUASH",
+                        },
+                        ...live,
+                    },
+                },
+            },
+        }),
+    ),
+    github.query("PullRequestMergeText", () =>
+        HttpResponse.json({
+            data: {
+                repository: {
+                    pullRequest: { viewerMergeHeadlineText: "Change it", viewerMergeBodyText: "All of it" },
+                },
+            },
+        }),
+    ),
+    github.mutation("EnqueuePullRequest", ({ variables }) => {
+        writes.push({ name: "enqueue", ...variables });
+        return HttpResponse.json({ data: { enqueuePullRequest: { mergeQueueEntry: { position: 1 } } } });
+    }),
+    github.mutation("EnableAutoMerge", ({ variables }) => {
+        writes.push({ name: "auto-merge", ...variables });
+        return HttpResponse.json({ data: { enablePullRequestAutoMerge: { pullRequest: { id: "PR_4" } } } });
+    }),
+);
+
+const queryClients: QueryClient[] = [];
+
+async function open(auth = signedIn) {
+    const app = renderApp("/", { auth, fetchSessions: async () => ({ made: new Map(), reviewed: new Map() }) });
+    queryClients.push(app.queryClient);
+    await screen.findByRole("link", { name: "Change 4" });
+}
+
+const row = (number: number) => {
+    const found = screen.getByRole("link", { name: `Change ${number}` }).closest(".pr-item");
+    if (!(found instanceof HTMLElement)) throw new Error(`No row for ${number}`);
+    return within(found);
+};
+const mergeButton = (number: number) => row(number).queryByRole("button", { name: "Merge" });
+
+beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
+beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-27T12:00:00Z"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    localStorage.clear();
+    sessionStorage.clear();
+    localStorage.setItem("refresh_interval", "0");
+    pulls = {
+        1: pullJson("acme/widgets", 1, "one", "main"),
+        2: pullJson("acme/widgets", 2, "two", "one"),
+        3: pullJson("acme/widgets", 3, "three", "two"),
+        4: pullJson("acme/widgets", 4, "four", "main"),
+    };
+    approved = new Set(NUMBERS);
+    threads = {};
+    live = {};
+    githubStack = [1, 2, 3];
+    mergeResults = [];
+    writes.length = 0;
+});
+afterEach(async () => {
+    await waitFor(() => expect(queryClients.every((client) => client.isFetching() === 0)).toBe(true));
+    for (const client of queryClients.splice(0)) client.clear();
+    cleanup();
+    server.resetHandlers();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+});
+afterAll(() => server.close());
+
+describe("merging one PR from the list", () => {
+    it("adds it to the merge queue on the second click, at the head it showed", async () => {
+        await open();
+        fireEvent.click(row(4).getByRole("button", { name: "Merge" }));
+        const confirm = await row(4).findByRole("button", { name: "Confirm add to merge queue" });
+        expect(writes).toEqual([]);
+        fireEvent.click(confirm);
+        expect(await row(4).findByText("Queued")).toBeTruthy();
+        expect(writes).toEqual([{ name: "enqueue", pullRequestId: "PR_4", expectedHeadOid: "head-4" }]);
+        expect(mergeButton(4)).toBeNull();
+    });
+
+    it("offers to merge once ready while checks still run", async () => {
+        live = { mergeStateStatus: "BLOCKED" };
+        await open();
+        fireEvent.click(row(4).getByRole("button", { name: "Merge" }));
+        fireEvent.click(await row(4).findByRole("button", { name: "Confirm merge when ready" }));
+        expect(await row(4).findByText("Auto-merge on")).toBeTruthy();
+        // No method: the merge queue decides it.
+        expect(writes).toEqual([{ name: "auto-merge", pullRequestId: "PR_4", expectedHeadOid: "head-4" }]);
+    });
+
+    it("is offered only at the bottom of a stack, and not with a comment open or without an approval", async () => {
+        await open();
+        expect(NUMBERS.filter((number) => mergeButton(number))).toEqual([1, 4]);
+        cleanup();
+        threads = { 4: [thread(false, "bob", "bob")] };
+        approved = new Set([2, 3, 4]);
+        await open();
+        expect(NUMBERS.filter((number) => mergeButton(number))).toEqual([]);
+    });
+
+    it("does not merge when a comment came in since the list was read", async () => {
+        live = { reviewThreads: { nodes: [{ isResolved: false }] } };
+        await open();
+        fireEvent.click(row(4).getByRole("button", { name: "Merge" }));
+        expect(await row(4).findByText("Not merged: #4 has unresolved comments.")).toBeTruthy();
+        expect(row(4).queryByRole("button", { name: /Confirm/ })).toBeNull();
+    });
+
+    it("is not offered to a read-only token", async () => {
+        sessionStorage.setItem("gh_token", "ghp_test");
+        await open({ ...signedIn, token: async () => ({ status: "signed-out", configured: true }) });
+        expect(screen.queryByRole("button", { name: /^Merge/ })).toBeNull();
+    });
+});
+
+describe("merging a stack from the list", () => {
+    it("lands every ready PR through the top one, and leaves the stack open", async () => {
+        mergeResults = [{ status: "enqueued", details: { message: "Queued" } }];
+        await open();
+        fireEvent.click(await screen.findByRole("button", { name: "Merge stack (3)" }));
+        expect(screen.getByRole("link", { name: "Change 1" })).toBeTruthy();
+        const panel = within(screen.getByRole("region", { name: "Merge stack" }));
+        const confirm = await panel.findByRole("button", { name: "Confirm add to merge queue" });
+        expect(panel.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+            "#1 Change 1",
+            "#2 Change 2",
+            "#3 Change 3",
+        ]);
+        fireEvent.click(confirm);
+        expect(await screen.findByText("Queued", {}, { timeout: 4000 })).toBeTruthy();
+        expect(writes).toEqual([{ number: 3, sha: "head-3", merge_action: "merge_queue" }]);
+    });
+
+    it("lands the ready part by the picked method and says why GitHub refused", async () => {
+        approved = new Set([1, 2]);
+        live = { isMergeQueueEnabled: false };
+        mergeResults = [{ status: "failed", details: { message: "Required check is failing" } }];
+        await open();
+        fireEvent.click(await screen.findByRole("button", { name: "Merge 2 of 3" }));
+        const panel = within(screen.getByRole("region", { name: "Merge stack" }));
+        fireEvent.click(await panel.findByRole("button", { name: "Confirm squash and merge" }));
+        expect(await panel.findByText("Required check is failing", {}, { timeout: 4000 })).toBeTruthy();
+        expect(writes).toEqual([{ number: 2, sha: "head-2", merge_action: "direct_merge", merge_method: "squash" }]);
+    });
+
+    it("waits until the bottom PR can merge", async () => {
+        live = { mergeStateStatus: "BLOCKED" };
+        await open();
+        fireEvent.click(await screen.findByRole("button", { name: "Merge stack (3)" }));
+        expect(await screen.findByText(/GitHub does not let #1 merge yet/)).toBeTruthy();
+    });
+
+    it("is not offered for a stack GitHub does not know", async () => {
+        githubStack = null;
+        await open();
+        await waitFor(() => expect(queryClients.every((client) => client.isFetching() === 0)).toBe(true));
+        expect(screen.queryByRole("button", { name: /Merge (stack|\d)/ })).toBeNull();
+        expect(mergeButton(1)).toBeTruthy();
+    });
+});

@@ -13,6 +13,7 @@ import type { Stack } from "../logic/stacks.ts";
 import { latestSession, type PrSessions } from "../sessions.ts";
 import { useCollapse } from "./collapse.tsx";
 import { ChevronIcon, LinkIcon, RepoIcon } from "./icons.tsx";
+import { RowLanding, useStackLanding } from "./Landing.tsx";
 import type { Grouping } from "./listView.ts";
 import { ContextItem, External, type FeatureBadgeProps, PrItem, UnresolvedTotal } from "./PrRows.tsx";
 import { memberPrs, StackGroup as StackGroupView } from "./StackGroup.tsx";
@@ -47,6 +48,7 @@ function Pr({ pr, ctx }: { pr: MyPr; ctx: ListContext }) {
             pr={pr}
             session={latestSession(ctx.sessions, "made", pr.html_url)}
             feature={featureBadge(pr, ctx)}
+            landing={<RowLanding pr={pr} />}
             now={ctx.now}
         />
     );
@@ -64,6 +66,7 @@ function StackReview({ prs }: { prs: MyPr[] }) {
 
 function StackGroup({ stack, members, ctx }: { stack: Stack; members: StackMember<MyPr>[]; ctx: ListContext }) {
     const prs = memberPrs(members);
+    const landing = useStackLanding(prs);
     return (
         <StackGroupView
             stack={stack}
@@ -74,8 +77,10 @@ function StackGroup({ stack, members, ctx }: { stack: Stack; members: StackMembe
                 <>
                     <UnresolvedTotal prs={prs} />
                     <StackReview prs={prs} />
+                    {landing.button}
                 </>
             }
+            panel={landing.panel}
             renderPr={(pr) => <Pr pr={pr} ctx={ctx} />}
             now={ctx.now}
         />

@@ -1,134 +1,24 @@
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useDashboardState } from "../app/DashboardProvider.tsx";
-import type { GitHubClient } from "../github/client.ts";
 import {
-    addToMergeQueue,
     disableAutoMerge,
-    enableAutoMerge,
-    loadMergeText,
+    type Landing,
+    landPullRequest,
     type ManagedPr,
-    type MergeMessage,
-    mergePullRequest,
     removeFromMergeQueue,
     setDraft,
     updateBranch,
 } from "../github/manage.ts";
-import {
-    confirmLabel,
-    type LandAction,
-    landLabel,
-    type MergeMethod,
-    mergeActions,
-    takesMessage,
-} from "../logic/mergeActions.ts";
+import { landLabel, type MergeMethod, mergeActions } from "../logic/mergeActions.ts";
+import { ConfirmLanding, MethodSelect } from "./ConfirmLanding.tsx";
 import { useOpenPr } from "./PrContext.tsx";
 import { usePrWrite } from "./useWrite.ts";
-
-const METHOD_NAME: Record<MergeMethod, string> = {
-    MERGE: "Create a merge commit",
-    SQUASH: "Squash and merge",
-    REBASE: "Rebase and merge",
-};
-
-interface Landing {
-    land: LandAction;
-    method: MergeMethod | null;
-    message: MergeMessage | null;
-}
-
-function land(client: GitHubClient, pr: ManagedPr, { land, method, message }: Landing) {
-    switch (land) {
-        case "merge":
-            return mergePullRequest(client, pr, method ?? "MERGE", message);
-        case "auto-merge":
-            return enableAutoMerge(client, pr, method ?? "MERGE", message);
-        case "enqueue":
-            return addToMergeQueue(client, pr);
-        case "queue-when-ready":
-            return enableAutoMerge(client, pr, null, null);
-    }
-}
-
-/** The commit message GitHub would write, to edit before it lands; a rebase or the queue takes none. */
-function ConfirmLanding({
-    action,
-    method,
-    busy,
-    error,
-    onConfirm,
-    onCancel,
-}: {
-    action: LandAction;
-    method: MergeMethod | null;
-    busy: boolean;
-    error: Error | null;
-    onConfirm: (message: MergeMessage | null) => void;
-    onCancel: () => void;
-}) {
-    const { route } = useOpenPr();
-    const { github } = useDashboardState();
-    const withMessage = takesMessage(action, method);
-    const text = useQuery({
-        queryKey: ["merge-text", github?.id, route.owner, route.repo, route.number, method],
-        enabled: !!github && withMessage && !!method,
-        staleTime: Number.POSITIVE_INFINITY,
-        queryFn: () => {
-            if (!github || !method) throw new Error("Not signed in");
-            return loadMergeText(github.client, route, method);
-        },
-    });
-    const [edited, setEdited] = useState<MergeMessage | null>(null);
-    const message = edited ?? text.data ?? null;
-    const waiting = withMessage && !message;
-    return (
-        <form
-            className="merge-confirm"
-            aria-label={confirmLabel(action, method)}
-            onSubmit={(event) => {
-                event.preventDefault();
-                if (!busy && !waiting) onConfirm(withMessage ? message : null);
-            }}
-        >
-            {withMessage &&
-                (message ? (
-                    <>
-                        <input
-                            aria-label="Commit headline"
-                            value={message.headline}
-                            onChange={(event) => setEdited({ ...message, headline: event.target.value })}
-                        />
-                        <textarea
-                            aria-label="Commit message"
-                            rows={5}
-                            value={message.body}
-                            onChange={(event) => setEdited({ ...message, body: event.target.value })}
-                        />
-                    </>
-                ) : text.error ? (
-                    <p className="error-text">Could not read the commit message: {text.error.message}</p>
-                ) : (
-                    <p className="muted">Reading the commit message...</p>
-                ))}
-            {error && <p className="error-text">{error.message}</p>}
-            <div className="composer-actions">
-                <button type="button" className="step-btn" onClick={onCancel} disabled={busy}>
-                    Cancel
-                </button>
-                <button type="submit" className="primary-btn" disabled={busy || waiting}>
-                    {confirmLabel(action, method)}
-                </button>
-            </div>
-        </form>
-    );
-}
 
 /**
  * Landing the PR (merge now, auto-merge, the merge queue), taking that back, updating its branch and moving it
  * in and out of draft. Landing always asks for a confirmation first; the rest can be undone and acts at once.
  */
 export function MergeActions() {
-    const { detail } = useOpenPr();
+    const { route, detail } = useOpenPr();
     const { pr } = detail;
     const actions = mergeActions({
         state: pr.state,
@@ -156,7 +46,7 @@ export function MergeActions() {
     const [updateMethod, setUpdateMethod] = useState<"MERGE" | "REBASE">("MERGE");
 
     const landing = usePrWrite((client, args: Landing & { headOid: string }) =>
-        land(client, { pullRequestId: pr.id, headOid: args.headOid }, args),
+        landPullRequest(client, { pullRequestId: pr.id, headOid: args.headOid }, args),
     );
     const cancel = usePrWrite((client) =>
         actions.cancel === "dequeue" ? removeFromMergeQueue(client, pr.id) : disableAutoMerge(client, pr.id),
@@ -173,6 +63,7 @@ export function MergeActions() {
         <div className="merge-actions">
             {confirming !== null && action ? (
                 <ConfirmLanding
+                    route={route}
                     action={action}
                     method={method}
                     busy={landing.isPending}
@@ -199,19 +90,7 @@ export function MergeActions() {
                     )}
                     {action && (
                         <span className="merge-land">
-                            {actions.methods.length > 1 && (
-                                <select
-                                    aria-label="Merge method"
-                                    value={method ?? undefined}
-                                    onChange={(event) => setPicked(event.target.value as MergeMethod)}
-                                >
-                                    {actions.methods.map((choice) => (
-                                        <option key={choice} value={choice}>
-                                            {METHOD_NAME[choice]}
-                                        </option>
-                                    ))}
-                                </select>
-                            )}
+                            <MethodSelect methods={actions.methods} method={method} onPick={setPicked} />
                             <button type="button" className="primary-btn" onClick={() => setConfirming(pr.headRefOid)}>
                                 {landLabel(action, method)}
                             </button>

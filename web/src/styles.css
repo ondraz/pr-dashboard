@@ -2699,6 +2699,46 @@ button.reaction {
     gap: 8px;
     background: var(--color-bg-secondary);
 }
+/* In the list: below its row or its stack's header, whichever asked. */
+.landing-panel {
+    flex: 1 0 100%;
+    order: 1;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+}
+.pr-item:has(> .landing-panel) {
+    flex-wrap: wrap;
+}
+.stack-group > .landing-panel {
+    margin: 8px 16px;
+}
+.landing-panel p {
+    margin: 0;
+    font-size: 13px;
+}
+.landing-panel > .merge-land:empty {
+    display: none;
+}
+.landing-panel > .step-btn {
+    align-self: flex-start;
+}
+.landing-prs {
+    margin: 0;
+    padding-left: 20px;
+    font-size: 13px;
+}
+.landing-prs a {
+    color: var(--color-accent);
+    text-decoration: none;
+}
+.landing-prs a:hover {
+    text-decoration: underline;
+}
+.land-btn {
+    flex-shrink: 0;
+    font-size: 11px;
+    padding: 2px 10px;
+}
 .merge-buttons {
     display: flex;
     align-items: center;
