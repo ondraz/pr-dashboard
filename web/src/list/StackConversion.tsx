@@ -23,7 +23,7 @@ function ConversionPanel({
     conversion: StackConversion;
     onClose: () => void;
 }) {
-    const { github } = useDashboardState();
+    const { github, updatedAt } = useDashboardState();
     const access = useWriteAccess(route);
     const queryClient = useQueryClient();
     const convert = useMutation({
@@ -33,7 +33,7 @@ function ConversionPanel({
         },
         onSuccess: (made) => {
             onClose();
-            queryClient.setQueryData(githubStackKey(github?.id, stack), made);
+            queryClient.setQueryData(githubStackKey(github?.id, updatedAt, stack), made);
         },
         onError: (error) => {
             if (error instanceof WriteRefused) access.refuse(error.message);
@@ -82,25 +82,25 @@ export function useStackConversion(stack: Stack) {
     const { data } = useDashboardState();
     const chain = data ? convertibleChain(stack, data.login) : null;
     const { data: existing } = useGitHubStack(stack, !!chain);
-    const [open, setOpen] = useState(false);
+    // Stays as it was opened, so that a refusal can be read although it takes the write access away.
+    const [opened, setOpened] = useState<StackConversion | null>(null);
     const route = stackRoute(stack);
     // Undefined until GitHub answered, and when it could not.
     const conversion = chain && existing !== undefined ? stackConversion(chain, existing) : null;
-    if (!conversion || !route) return { button: null, panel: null };
     return {
-        button: (
+        button: conversion && route && (
             <button
                 type="button"
                 className="step-btn convert-btn"
-                aria-expanded={open}
+                aria-expanded={!!opened}
                 title="GitHub does not keep all of these PRs as one stack; as one, they can merge together"
-                onClick={() => setOpen(!open)}
+                onClick={() => setOpened(opened ? null : conversion)}
             >
                 {LABEL[conversion.kind]}
             </button>
         ),
-        panel: open ? (
-            <ConversionPanel stack={stack} route={route} conversion={conversion} onClose={() => setOpen(false)} />
-        ) : null,
+        panel: opened && route && (
+            <ConversionPanel stack={stack} route={route} conversion={opened} onClose={() => setOpened(null)} />
+        ),
     };
 }

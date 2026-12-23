@@ -1,27 +1,37 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useDashboardState } from "../app/DashboardProvider.tsx";
 import { useWriteAccess } from "../app/writeAccess.tsx";
 import { ConfirmLanding, MethodSelect } from "../detail/ConfirmLanding.tsx";
 import { type GitHubClient, WriteRefused } from "../github/client.ts";
 import type { MyPr } from "../github/dashboard.ts";
-import { type LandingState, landStack, loadLandingState } from "../github/landing.ts";
+import { type LandingSnapshot, landStack, loadLanding, loadSettledLanding } from "../github/landing.ts";
 import { type Landing, landPullRequest } from "../github/manage.ts";
-import { landingProblem, landingRun, landsAlone, readyToLand } from "../logic/landing.ts";
+import { landingRefusal, landingRun, landsAlone, movedSince, readyToLand } from "../logic/landing.ts";
 import { type LandAction, type MergeMethod, mergeActions } from "../logic/mergeActions.ts";
-import { type PrRoute, prRouteOf } from "../logic/prRoute.ts";
+import { githubPrUrl, type PrRoute, prRouteOf } from "../logic/prRoute.ts";
 import type { Stack } from "../logic/stacks.ts";
 import { useGitHubStack } from "./githubStackQuery.ts";
 import { PrLink } from "./PrRows.tsx";
 
 type Outcome = "Merged" | "Queued" | "Merging" | "Auto-merge on";
 
-/** Lands the top of `prs` (bottom first), and with it the ones below. */
-async function land(client: GitHubClient, prs: readonly LandingState[], stacked: boolean, landing: Landing) {
-    const top = prs.at(-1);
+/** Lands the top of the PRs the viewer was shown, and with it the ones below, if all still is as shown. */
+async function land(client: GitHubClient, shown: LandingSnapshot, landing: Landing): Promise<Outcome> {
+    const routes = shown.prs.map((pr) => pr.route);
+    // GitHub checks only the top PR's head, and none of the rest.
+    const now = await loadLanding(client, routes);
+    const refusal = landingRefusal(now.prs, now.stackOpen);
+    if (refusal) throw new Error(refusal);
+    const moved = movedSince(shown.prs, now.prs);
+    if (moved.length) {
+        throw new Error(`Not merged: new commits on ${moved.map((number) => `#${number}`).join(", ")}. Look again.`);
+    }
+    const top = now.prs.at(-1);
     if (!top) throw new Error("Nothing to merge");
     const { land: action, method, message } = landing;
-    if (stacked && (action === "merge" || action === "enqueue")) {
+    // A PR of a GitHub stack merges only this way, the bottom one included.
+    if (now.stackOpen && (action === "merge" || action === "enqueue")) {
         const result = await landStack(client, top.route, { headOid: top.headOid, action, method, message });
         return result === "merged" ? "Merged" : result === "enqueued" ? "Queued" : "Merging";
     }
@@ -31,24 +41,25 @@ async function land(client: GitHubClient, prs: readonly LandingState[], stacked:
 
 const WAITS = new Set<LandAction>(["auto-merge", "queue-when-ready"]);
 
+const NO_ROUTE: PrRoute = { owner: "", repo: "", number: 0 };
+const landKey = (top: PrRoute) => ["land", top.owner, top.repo, top.number];
+
 /**
  * Asks GitHub where the PRs stand now, then for the confirmation. What it read stays put while it is open, so
- * the merge is made at the heads the viewer saw.
+ * that only what the viewer saw gets merged.
  */
 function LandingPanel({
     routes,
-    stacked,
     onDone,
     onClose,
 }: {
     /** Bottom first; more than one lands a stack. */
     routes: readonly PrRoute[];
-    stacked: boolean;
     onDone: (outcome: Outcome) => void;
     onClose: () => void;
 }) {
     const { github, refresh } = useDashboardState();
-    const top = routes.at(-1) as PrRoute;
+    const top = routes.at(-1) ?? NO_ROUTE;
     const access = useWriteAccess(top);
     const [picked, setPicked] = useState<MergeMethod | null>(null);
     const live = useQuery({
@@ -58,15 +69,19 @@ function LandingPanel({
         gcTime: 0,
         queryFn: () => {
             if (!github) throw new Error("Not signed in");
-            return Promise.all(routes.map((route) => loadLandingState(github.client, route)));
+            return loadSettledLanding(github.client, routes);
         },
     });
     const landing = useMutation({
-        mutationFn: async (args: Landing): Promise<Outcome> => {
+        mutationKey: landKey(top),
+        mutationFn: async (args: Landing) => {
             if (!github || !live.data) throw new Error("Not signed in");
-            return land(github.client, live.data, stacked, args);
+            return land(github.client, live.data, args);
         },
-        onSuccess: onDone,
+        onSuccess: (outcome) => {
+            // GitHub may still turn it down, so this one must not stand in for the button.
+            if (outcome !== "Merging") onDone(outcome);
+        },
         onSettled: refresh,
         onError: (error) => {
             if (error instanceof WriteRefused) access.refuse(error.message);
@@ -74,59 +89,44 @@ function LandingPanel({
     });
 
     const several = routes.length > 1;
-    const close = (
-        <button type="button" className="step-btn" onClick={onClose}>
-            Close
-        </button>
+    const notice = (text: string, className = "error-text") => (
+        <>
+            <p className={className}>{text}</p>
+            <button type="button" className="step-btn" onClick={onClose}>
+                Close
+            </button>
+        </>
     );
     const body = () => {
-        if (live.error) {
-            return (
-                <>
-                    <p className="error-text">{live.error.message}</p>
-                    {close}
-                </>
-            );
-        }
-        const prs = live.data;
+        if (landing.isSuccess) return notice("GitHub is still merging. Refresh the list to see how it ends.", "muted");
+        if (live.error) return notice(live.error.message);
+        const prs = live.data?.prs;
         const bottom = prs?.[0];
         if (!prs || !bottom) return <p className="muted">Asking GitHub...</p>;
 
-        const problems = prs.flatMap((pr) => {
-            const problem = landingProblem(pr);
-            return problem ? [`#${pr.route.number} ${problem}`] : [];
-        });
+        const refusal = landingRefusal(prs, live.data?.stackOpen ?? null);
+        if (refusal) return notice(refusal);
         const actions = mergeActions(bottom.actionInput);
         const action = actions.land;
         // Auto-merge takes one PR, so a stack waits until its bottom PR can merge.
-        const blocked = !action || (several && WAITS.has(action));
-        if (problems.length || blocked) {
-            return (
-                <>
-                    <p className="error-text">
-                        {problems.length
-                            ? `Not merged: ${problems.join(", ")}.`
-                            : `GitHub does not let #${bottom.route.number} merge yet: a check, a review or a branch rule still stands in the way.`}
-                    </p>
-                    {close}
-                </>
+        if (!action || (several && WAITS.has(action))) {
+            return notice(
+                `GitHub does not let #${bottom.number} merge yet: a check, a review or a branch rule still stands in the way.`,
             );
         }
         const method = picked && actions.methods.includes(picked) ? picked : (actions.methods[0] ?? null);
         return (
             <>
                 <p className="landing-into">
-                    {several ? `${prs.length} PRs` : `#${bottom.route.number}`} into <code>{bottom.baseRefName}</code>
+                    {several ? `${prs.length} PRs` : `#${bottom.number}`} into <code>{bottom.baseRefName}</code>
                     {WAITS.has(action) && ", once its checks and reviews pass"}
                 </p>
                 {several && (
                     <ol className="landing-prs">
                         {prs.map((pr) => (
-                            <li key={pr.route.number}>
-                                <PrLink
-                                    htmlUrl={`https://github.com/${pr.route.owner}/${pr.route.repo}/pull/${pr.route.number}`}
-                                >
-                                    #{pr.route.number} {pr.title}
+                            <li key={pr.number}>
+                                <PrLink htmlUrl={githubPrUrl(pr.route)}>
+                                    #{pr.number} {pr.title}
                                 </PrLink>
                             </li>
                         ))}
@@ -141,6 +141,8 @@ function LandingPanel({
                     />
                 </div>
                 <ConfirmLanding
+                    // Each method has a message of its own, so an edit must not carry over.
+                    key={method}
                     route={top}
                     action={action}
                     method={method}
@@ -160,93 +162,85 @@ function LandingPanel({
     );
 }
 
-function LandButton({
-    label,
-    title,
-    open,
-    onToggle,
-}: {
+interface Offer {
+    /** Bottom first. */
+    routes: PrRoute[];
     label: string;
     title: string;
-    open: boolean;
-    onToggle: () => void;
-}) {
-    return (
-        <button type="button" className="primary-btn land-btn" aria-expanded={open} title={title} onClick={onToggle}>
-            {label}
-        </button>
-    );
-}
-
-const Done = ({ outcome }: { outcome: Outcome }) => <span className="review-status review-approved">{outcome}</span>;
-
-function RowLandingOpen({ pr, route }: { pr: MyPr; route: PrRoute }) {
-    const [open, setOpen] = useState(false);
-    const [outcome, setOutcome] = useState<Outcome | null>(null);
-    if (outcome) return <Done outcome={outcome} />;
-    return (
-        <>
-            <LandButton label="Merge" title={`Merge #${pr.number}`} open={open} onToggle={() => setOpen(!open)} />
-            {open && (
-                <LandingPanel
-                    routes={[route]}
-                    stacked={(pr.stackNode?.stack?.size ?? 1) > 1}
-                    onDone={setOutcome}
-                    onClose={() => setOpen(false)}
-                />
-            )}
-        </>
-    );
 }
 
 /**
- * The Merge button of a PR that is ready to land, and its confirmation. The outcome stands in for the button
- * until the list catches up, which GitHub's search can take a minute to do.
+ * The button for what can land, and its confirmation. The outcome stands in for the button until the list
+ * catches up, which GitHub's search can take a minute to do.
  */
-export function RowLanding({ pr }: { pr: MyPr }) {
-    const route = prRouteOf(pr.html_url);
-    return route && landsAlone(pr) ? <WritableRow pr={pr} route={route} /> : null;
+function useLanding(offer: Offer | null) {
+    // Stays as it was opened while the list or the write access changes, so that its outcome can be read.
+    const [opened, setOpened] = useState<PrRoute[] | null>(null);
+    const [outcome, setOutcome] = useState<Outcome | null>(null);
+    const top = (opened ?? offer?.routes)?.at(-1) ?? NO_ROUTE;
+    const busy = useIsMutating({ mutationKey: landKey(top) }) > 0;
+    const offered = !!offer;
+    // Once it is no longer ready, as when it joined the queue, a later offer starts afresh.
+    useEffect(() => {
+        if (!offered) setOutcome(null);
+    }, [offered]);
+
+    const panel = opened && (
+        <LandingPanel
+            routes={opened}
+            onDone={(done) => {
+                setOpened(null);
+                setOutcome(done);
+            }}
+            onClose={() => setOpened(null)}
+        />
+    );
+    if (!offer) return { button: null, panel };
+    if (outcome) return { button: <span className="review-status review-approved">{outcome}</span>, panel };
+    const button = (
+        <button
+            type="button"
+            className="primary-btn land-btn"
+            aria-expanded={!!opened}
+            title={offer.title}
+            disabled={busy}
+            onClick={() => setOpened(opened ? null : offer.routes)}
+        >
+            {offer.label}
+        </button>
+    );
+    return { button, panel };
 }
 
-function WritableRow({ pr, route }: { pr: MyPr; route: PrRoute }) {
-    return useWriteAccess(route).canWrite ? <RowLandingOpen pr={pr} route={route} /> : null;
+/** The Merge button of a PR that is ready to land, and its confirmation. */
+export function RowLanding({ pr }: { pr: MyPr }) {
+    const route = prRouteOf(pr.html_url);
+    const { canWrite } = useWriteAccess(route ?? NO_ROUTE);
+    const offered = route && canWrite && landsAlone(pr);
+    const { button, panel } = useLanding(
+        offered ? { routes: [route], label: "Merge", title: `Merge #${pr.number}` } : null,
+    );
+    return (
+        <>
+            {button}
+            {panel}
+        </>
+    );
 }
 
 /** The header's button and the panel below it, for the PRs of a GitHub stack that can land together. */
 export function useStackLanding(stack: Stack, prs: readonly MyPr[]) {
     const { data: githubStack } = useGitHubStack(stack, prs.filter(readyToLand).length > 1);
-    const [open, setOpen] = useState(false);
-    const [outcome, setOutcome] = useState<Outcome | null>(null);
-
     const openNumbers = githubStack?.open ?? [];
     const run = landingRun(openNumbers, prs);
-    const offered = run.length > 1;
-    // Once the stack is no longer ready, as when it joined the queue, a later offer starts afresh.
-    useEffect(() => {
-        if (offered) return;
-        setOpen(false);
-        setOutcome(null);
-    }, [offered]);
-    if (!offered) return { button: null, panel: null };
-    if (outcome) return { button: <Done outcome={outcome} />, panel: null };
     const whole = run.length === openNumbers.length;
-    return {
-        button: (
-            <LandButton
-                label={whole ? `Merge stack (${run.length})` : `Merge ${run.length} of ${openNumbers.length}`}
-                title={`Merge ${run.map((pr) => `#${pr.number}`).join(", ")} together`}
-                open={open}
-                onToggle={() => setOpen(!open)}
-            />
-        ),
-        panel: open ? (
-            <LandingPanel
-                key={run.map((pr) => pr.number).join()}
-                routes={run.flatMap((pr) => prRouteOf(pr.html_url) ?? [])}
-                stacked
-                onDone={setOutcome}
-                onClose={() => setOpen(false)}
-            />
-        ) : null,
-    };
+    return useLanding(
+        run.length > 1
+            ? {
+                  routes: run.flatMap((pr) => prRouteOf(pr.html_url) ?? []),
+                  label: whole ? `Merge stack (${run.length})` : `Merge ${run.length} of ${openNumbers.length}`,
+                  title: `Merge ${run.map((pr) => `#${pr.number}`).join(", ")} together`,
+              }
+            : null,
+    );
 }

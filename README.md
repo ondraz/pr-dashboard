@@ -203,12 +203,13 @@ apply as they do on github.com; merging over the base branch's rules stays on gi
   first (a rebase takes none). The merge is made at the head commit the page shows, so GitHub refuses it if
   the branch moved since
 - **Merging from the list.** A PR of yours that is approved, with nothing unresolved, no conflicts and not
-  already set to merge, has a **Merge** button in its row. It asks GitHub where the PR stands now and shows the
-  same confirmation as the PR page, so landing takes two clicks. In a stack only the bottom PR has it, and only
-  onto the default branch
+  already set to merge or a draft, has a **Merge** button in its row if it merges into the default branch. It asks
+  GitHub where the PR stands now and shows the same confirmation as the PR page, so landing takes two clicks.
+  Confirming asks once more, and merges nothing if the PR is no longer as shown. In a stack only the bottom PR
+  has the button
 - **Merging a stack.** When two or more PRs from the bottom of a GitHub stack are ready like that, the stack's
   header offers **Merge stack (4)**, or **Merge 2 of 4** when the ones above are not. It lands them together, by
-  the merge queue where there is one, and stops below a colleague's PR. A stack the dashboard only infers from
+  the merge queue where there is one, and stops below a colleague's PR or one the filters hide. A stack the dashboard only infers from
   branch names has no such button
 - **Converting a stack.** A stack GitHub does not know as one, but could, has **Convert to GitHub stack** in its
   header, or **Add to GitHub stack** when GitHub has only its lower PRs. It asks for a confirmation first: from
@@ -514,8 +515,10 @@ the review first), after which the PR, or for a viewed mark the viewed state, is
 page shows what GitHub made of it. A preview is one
 `POST /markdown` per text previewed. Managing the PR works the same way: one write per action (closing
 or reopening with a comment is two), then the PR is read again. A merge's confirmation reads GitHub's
-commit message once per method. From the list it first reads each PR it would merge; a stack that
-could be merged or converted costs one more REST read when it is drawn, and landing one is asked about every 1.5 seconds until it is done. The reviewer menu reads the repository's users once per filter
+commit message once per method. From the list it reads each PR it would merge, their review state and
+their GitHub stack, once for the confirmation and once more on confirming. A stack of yours that could be
+merged or converted costs one more REST read per refresh, and landing one is asked about every 1.5 seconds
+for up to a minute. The reviewer menu reads the repository's users once per filter
 typed (after a pause), and each tick is one write. Committing suggestions reads each changed file and its
 directory's file modes once, then makes three writes (tree, commit, branch) and resolves each thread.
 

@@ -45,7 +45,8 @@ export function landingRun<P extends ListedPr>(openNumbers: readonly number[], m
     const run: P[] = [];
     for (const number of openNumbers) {
         const pr = byNumber.get(number);
-        if (!pr || !readyToLand(pr)) break;
+        // The bottom one's base is where they all land, so it has to qualify on its own.
+        if (!pr || !(run.length ? readyToLand(pr) : landsAlone(pr))) break;
         run.push(pr);
     }
     return run;
@@ -53,10 +54,15 @@ export function landingRun<P extends ListedPr>(openNumbers: readonly number[], m
 
 /** What GitHub says of a PR at the moment the viewer asks to land it. */
 export interface LivePr {
+    number: number;
+    headOid: string;
+    baseRefName: string;
+    defaultBranch: string | null;
     state: string;
     isDraft: boolean;
     mergeable: string;
-    unresolvedThreads: number;
+    unresolved: number;
+    approved: boolean;
     queued: boolean;
     autoMergeEnabled: boolean;
 }
@@ -68,6 +74,29 @@ export function landingProblem(pr: LivePr): string | null {
     if (pr.queued) return "is already in the merge queue";
     if (pr.autoMergeEnabled) return "is already set to merge";
     if (pr.mergeable === "CONFLICTING") return "has merge conflicts";
-    if (pr.unresolvedThreads) return "has unresolved comments";
+    if (pr.unresolved) return "has unresolved comments";
+    if (!pr.approved) return "is no longer approved";
     return null;
+}
+
+/**
+ * Why these PRs, bottom first, must not land together after all, or null. `stackOpen` are the open PRs of the
+ * GitHub stack the top one is in: landing it takes every one below along, so they must be the ones shown.
+ */
+export function landingRefusal(prs: readonly LivePr[], stackOpen: readonly number[] | null): string | null {
+    const problems = prs.flatMap((pr, i) => {
+        const moved = i === 0 && pr.baseRefName !== pr.defaultBranch ? `now merges into ${pr.baseRefName}` : null;
+        const problem = landingProblem(pr) ?? moved;
+        return problem ? [`#${pr.number} ${problem}`] : [];
+    });
+    if (problems.length) return `Not merged: ${problems.join(", ")}.`;
+    const shown = prs.map((pr) => pr.number);
+    const top = shown.at(-1) ?? 0;
+    const lands = stackOpen ? stackOpen.slice(0, stackOpen.indexOf(top) + 1) : [top];
+    return lands.join() === shown.join() ? null : "Not merged: the stack on GitHub is not the one the list shows.";
+}
+
+/** The PRs that got other commits since they were shown. */
+export function movedSince(shown: readonly LivePr[], now: readonly LivePr[]): number[] {
+    return shown.filter((pr, i) => now[i]?.headOid !== pr.headOid).map((pr) => pr.number);
 }

@@ -48,7 +48,7 @@ function errorMessage(response: { data?: unknown }): string {
         : "";
 }
 
-function isErrorWithResponse(error: unknown): error is ErrorWithResponse {
+export function isErrorWithResponse(error: unknown): error is ErrorWithResponse {
     return typeof error === "object" && error !== null && typeof (error as { status?: unknown }).status === "number";
 }
 
