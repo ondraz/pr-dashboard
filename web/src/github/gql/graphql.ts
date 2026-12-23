@@ -420,7 +420,7 @@ export type LandingStateQueryVariables = Exact<{
 }>;
 
 
-export type LandingStateQuery = { repository: { pullRequest: { id: string, number: number, title: string, state: PullRequestState, isDraft: boolean, baseRefName: string, headRefOid: string, mergeable: MergeableState, mergeStateStatus: MergeStateStatus, viewerCanUpdate: boolean, viewerCanEditFiles: boolean, viewerCanUpdateBranch: boolean, viewerCanEnableAutoMerge: boolean, viewerCanDisableAutoMerge: boolean, viewerCanClose: boolean, viewerCanReopen: boolean, isMergeQueueEnabled: boolean, mergeQueueEntry: { position: number } | null, autoMergeRequest: { mergeMethod: PullRequestMergeMethod } | null, reviewThreads: { nodes: Array<{ isResolved: boolean } | null> | null }, baseRepository: { mergeCommitAllowed: boolean, squashMergeAllowed: boolean, rebaseMergeAllowed: boolean, viewerDefaultMergeMethod: PullRequestMergeMethod } | null } | null } | null };
+export type LandingStateQuery = { repository: { pullRequest: { id: string, number: number, title: string, state: PullRequestState, isDraft: boolean, baseRefName: string, headRefOid: string, mergeable: MergeableState, mergeStateStatus: MergeStateStatus, viewerCanUpdate: boolean, viewerCanEditFiles: boolean, viewerCanUpdateBranch: boolean, viewerCanEnableAutoMerge: boolean, viewerCanDisableAutoMerge: boolean, viewerCanClose: boolean, viewerCanReopen: boolean, isMergeQueueEnabled: boolean, mergeQueueEntry: { position: number } | null, autoMergeRequest: { mergeMethod: PullRequestMergeMethod } | null, baseRepository: { mergeCommitAllowed: boolean, squashMergeAllowed: boolean, rebaseMergeAllowed: boolean, viewerDefaultMergeMethod: PullRequestMergeMethod, defaultBranchRef: { name: string } | null } | null } | null } | null };
 
 export type PullRequestMergeTextQueryVariables = Exact<{
   owner: string;
@@ -2155,9 +2155,9 @@ export const LandingStateDocument = new TypedDocumentString(`
       autoMergeRequest {
         mergeMethod
       }
-      reviewThreads(first: 100) {
-        nodes {
-          isResolved
+      baseRepository {
+        defaultBranchRef {
+          name
         }
       }
       ...PullRequestManageFields

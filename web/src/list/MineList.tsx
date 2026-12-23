@@ -66,7 +66,7 @@ function StackReview({ prs }: { prs: MyPr[] }) {
 
 function StackGroup({ stack, members, ctx }: { stack: Stack; members: StackMember<MyPr>[]; ctx: ListContext }) {
     const prs = memberPrs(members);
-    const landing = useStackLanding(prs);
+    const landing = useStackLanding(stack, prs);
     return (
         <StackGroupView
             stack={stack}

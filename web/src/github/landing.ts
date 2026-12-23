@@ -1,9 +1,13 @@
 import type { LivePr } from "../logic/landing.ts";
 import type { MergeActionInput, MergeMethod } from "../logic/mergeActions.ts";
 import type { PrRoute } from "../logic/prRoute.ts";
-import { type GitHubClient, graphql as runGraphql, writeError } from "./client.ts";
+import { reviewDecision } from "../logic/reviews.ts";
+import { unresolvedSummary } from "../logic/unresolved.ts";
+import { type GitHubClient, isErrorWithResponse, graphql as runGraphql, writeError } from "./client.ts";
+import { loadGitHubStack } from "./githubStack.ts";
 import { graphql } from "./gql/index.ts";
 import type { MergeMessage } from "./manage.ts";
+import { fetchOutstandingWork } from "./outstanding.ts";
 import { PullRequestNotFound } from "./pullRequest.ts";
 
 export const landingStateQuery = graphql(`
@@ -25,9 +29,9 @@ export const landingStateQuery = graphql(`
                 autoMergeRequest {
                     mergeMethod
                 }
-                reviewThreads(first: 100) {
-                    nodes {
-                        isResolved
+                baseRepository {
+                    defaultBranchRef {
+                        name
                     }
                 }
                 ...PullRequestManageFields
@@ -41,12 +45,19 @@ export interface LandingState extends LivePr {
     route: PrRoute;
     pullRequestId: string;
     title: string;
-    baseRefName: string;
-    headOid: string;
     actionInput: MergeActionInput;
 }
 
-export async function loadLandingState(client: GitHubClient, route: PrRoute): Promise<LandingState> {
+export interface LandingSnapshot {
+    /** Bottom first. */
+    prs: LandingState[];
+    /** The open PRs of the GitHub stack the top one is in; null when it is in none. */
+    stackOpen: number[] | null;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function readPr(client: GitHubClient, route: PrRoute) {
     const { data } = await runGraphql(client, landingStateQuery, {
         owner: route.owner,
         name: route.repo,
@@ -54,50 +65,84 @@ export async function loadLandingState(client: GitHubClient, route: PrRoute): Pr
     });
     const pr = data.repository?.pullRequest;
     if (!pr) throw new PullRequestNotFound(route);
-    const queued = !!pr.mergeQueueEntry;
-    const autoMergeEnabled = !!pr.autoMergeRequest;
-    return {
-        route,
-        pullRequestId: pr.id,
-        title: pr.title,
-        baseRefName: pr.baseRefName,
-        headOid: pr.headRefOid,
-        state: pr.state,
-        isDraft: pr.isDraft,
-        mergeable: pr.mergeable,
-        unresolvedThreads: (pr.reviewThreads.nodes ?? []).filter((thread) => thread && !thread.isResolved).length,
-        queued,
-        autoMergeEnabled,
-        actionInput: {
-            state: pr.state,
-            isDraft: pr.isDraft,
-            mergeStateStatus: pr.mergeStateStatus,
-            viewerCanUpdate: pr.viewerCanUpdate,
-            viewerCanUpdateBranch: pr.viewerCanUpdateBranch,
-            viewerCanEnableAutoMerge: pr.viewerCanEnableAutoMerge,
-            viewerCanDisableAutoMerge: pr.viewerCanDisableAutoMerge,
-            isMergeQueueEnabled: pr.isMergeQueueEnabled,
-            autoMergeEnabled,
-            queued,
-            methods: {
-                merge: pr.baseRepository?.mergeCommitAllowed ?? false,
-                squash: pr.baseRepository?.squashMergeAllowed ?? false,
-                rebase: pr.baseRepository?.rebaseMergeAllowed ?? false,
-                preferred: pr.baseRepository?.viewerDefaultMergeMethod ?? "MERGE",
-            },
-        },
-    };
+    return pr;
 }
 
-/** The open PRs of the GitHub stack the PR is in, bottom first; null when GitHub has no such stack. */
-export async function loadGitHubStack(client: GitHubClient, route: PrRoute): Promise<number[] | null> {
-    const { data } = await client.request("GET /repos/{owner}/{repo}/stacks", {
-        owner: route.owner,
-        repo: route.repo,
-        pull_request: route.number,
+/** Everything that decides whether these PRs of one repository, bottom first, land together, as it is now. */
+export async function loadLanding(client: GitHubClient, routes: readonly PrRoute[]): Promise<LandingSnapshot> {
+    const top = routes.at(-1);
+    if (!top) throw new Error("Nothing to merge");
+    const repoFullName = `${top.owner}/${top.repo}`;
+    const refs = routes.map(({ number }) => ({ repoFullName, number }));
+    const [read, work, stack] = await Promise.all([
+        Promise.all(routes.map((route) => readPr(client, route))),
+        // Read as for the list, so that both agree on what is unresolved and approved.
+        fetchOutstandingWork(client, refs),
+        loadGitHubStack(client, top),
+    ]);
+    const prs = routes.map((route, i): LandingState => {
+        const pr = read[i];
+        const owed = work.get(`${repoFullName}#${route.number}`);
+        if (!pr || !owed) throw new PullRequestNotFound(route);
+        const queued = !!pr.mergeQueueEntry;
+        const autoMergeEnabled = !!pr.autoMergeRequest;
+        return {
+            route,
+            pullRequestId: pr.id,
+            number: route.number,
+            title: pr.title,
+            baseRefName: pr.baseRefName,
+            defaultBranch: pr.baseRepository?.defaultBranchRef?.name ?? null,
+            headOid: pr.headRefOid,
+            state: pr.state,
+            isDraft: pr.isDraft,
+            mergeable: pr.mergeable,
+            unresolved: unresolvedSummary(owed).unresolved,
+            approved: reviewDecision(owed.verdicts) === "APPROVED",
+            queued,
+            autoMergeEnabled,
+            actionInput: {
+                state: pr.state,
+                isDraft: pr.isDraft,
+                mergeStateStatus: pr.mergeStateStatus,
+                viewerCanUpdate: pr.viewerCanUpdate,
+                viewerCanUpdateBranch: pr.viewerCanUpdateBranch,
+                viewerCanEnableAutoMerge: pr.viewerCanEnableAutoMerge,
+                viewerCanDisableAutoMerge: pr.viewerCanDisableAutoMerge,
+                isMergeQueueEnabled: pr.isMergeQueueEnabled,
+                autoMergeEnabled,
+                queued,
+                methods: {
+                    merge: pr.baseRepository?.mergeCommitAllowed ?? false,
+                    squash: pr.baseRepository?.squashMergeAllowed ?? false,
+                    rebase: pr.baseRepository?.rebaseMergeAllowed ?? false,
+                    preferred: pr.baseRepository?.viewerDefaultMergeMethod ?? "MERGE",
+                },
+            },
+        };
     });
-    const stack = data.find((candidate) => candidate.open);
-    return stack ? stack.pull_requests.filter((pr) => pr.state === "open").map((pr) => pr.number) : null;
+    return { prs, stackOpen: stack?.open ?? null };
+}
+
+const POLL_MS = 1500;
+// About a minute; past that GitHub carries on by itself.
+const POLL_LIMIT = 40;
+const UNKNOWN_READS = 5;
+
+/** `loadLanding`, asked again while GitHub still works out whether the PRs can merge, which takes it seconds. */
+export async function loadSettledLanding(
+    client: GitHubClient,
+    routes: readonly PrRoute[],
+    pollMs = POLL_MS,
+): Promise<LandingSnapshot> {
+    for (let reads = 1; ; reads++) {
+        const landing = await loadLanding(client, routes);
+        const unknown = landing.prs.some(
+            (pr) => pr.mergeable === "UNKNOWN" || pr.actionInput.mergeStateStatus === "UNKNOWN",
+        );
+        if (!unknown || reads >= UNKNOWN_READS) return landing;
+        await sleep(pollMs);
+    }
 }
 
 export type StackLanding = "merged" | "enqueued" | "pending";
@@ -110,25 +155,21 @@ export interface StackLandingRequest {
     message: MergeMessage | null;
 }
 
-const POLL_MS = 1500;
-// About a minute; past that GitHub carries on by itself and the list shows the outcome.
-const POLL_LIMIT = 40;
-
 const REST_METHOD = { MERGE: "merge", SQUASH: "squash", REBASE: "rebase" } as const;
 
-/**
- * Lands a PR of a stack together with every open PR below it, which only GitHub's background merge does. GitHub
- * checks the branch rules after it accepted the request, so the outcome has to be asked for.
- */
-export async function landStack(
+interface MergeResult {
+    status: string;
+    details: { message: string; uuid?: string };
+}
+
+/** Asks for the merge. GitHub puts the reason of a refusal, and the id of a merge already under way, in `details`. */
+async function requestMerge(
     client: GitHubClient,
-    route: PrRoute,
+    target: { owner: string; repo: string; pull_number: number },
     { headOid, action, method, message }: StackLandingRequest,
-    pollMs = POLL_MS,
-): Promise<StackLanding> {
-    const target = { owner: route.owner, repo: route.repo, pull_number: route.number };
+): Promise<MergeResult> {
     try {
-        const { data: accepted } = await client.request(
+        const { data } = await client.request(
             "PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge-async",
             action === "enqueue"
                 ? { ...target, sha: headOid, merge_action: "merge_queue" }
@@ -142,19 +183,42 @@ export async function landStack(
                           : {}),
                   },
         );
-        const uuid = "uuid" in accepted.details ? accepted.details.uuid : null;
-        let result: { status: string; details: { message: string } } = accepted;
-        for (let poll = 0; result.status === "pending" && uuid && poll < POLL_LIMIT; poll++) {
-            await new Promise((resolve) => setTimeout(resolve, pollMs));
+        return data;
+    } catch (error) {
+        if (isErrorWithResponse(error) && (error.status === 400 || error.status === 409)) {
+            const details = (error.response?.data as Partial<MergeResult> | undefined)?.details;
+            if (error.status === 409 && details?.uuid) return { status: "pending", details };
+            if (details?.message) throw new Error(details.message);
+        }
+        throw writeError(error);
+    }
+}
+
+/**
+ * Lands a PR of a stack together with every open PR below it, which only GitHub's background merge does. GitHub
+ * checks the branch rules after it accepted the request, so the outcome has to be asked for.
+ */
+export async function landStack(
+    client: GitHubClient,
+    route: PrRoute,
+    request: StackLandingRequest,
+    pollMs = POLL_MS,
+): Promise<StackLanding> {
+    const target = { owner: route.owner, repo: route.repo, pull_number: route.number };
+    let result = await requestMerge(client, target, request);
+    const { uuid } = result.details;
+    for (let poll = 0; result.status === "pending" && uuid && poll < POLL_LIMIT; poll++) {
+        await sleep(pollMs);
+        try {
             const { data } = await client.request("GET /repos/{owner}/{repo}/pulls/{pull_number}/merge-async/{uuid}", {
                 ...target,
                 uuid,
             });
             result = data;
+        } catch {
+            // GitHub has accepted the merge, so failing to ask about it does not mean that it failed.
         }
-        if (result.status === "failed") throw new Error(result.details.message || "GitHub could not merge this");
-        return result.status === "merged" || result.status === "enqueued" ? result.status : "pending";
-    } catch (error) {
-        throw writeError(error);
     }
+    if (result.status === "failed") throw new Error(result.details.message || "GitHub could not merge this");
+    return result.status === "merged" || result.status === "enqueued" ? result.status : "pending";
 }

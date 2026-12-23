@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { type ListedPr, type LivePr, landingProblem, landingRun, landsAlone, readyToLand } from "./landing.ts";
+import {
+    type ListedPr,
+    type LivePr,
+    landingProblem,
+    landingRefusal,
+    landingRun,
+    landsAlone,
+    movedSince,
+    readyToLand,
+} from "./landing.ts";
 import { buildStackIndex, type PullDetail } from "./stacks.ts";
 
 const side = (ref: string) => ({
@@ -66,21 +75,32 @@ describe("landingRun", () => {
         expect(numbers([1, 2], [ready(2), ready(1, { isDraft: true })])).toEqual([]);
     });
 
+    it("is empty when the bottom PR does not merge into the default branch", () => {
+        const onto = buildStackIndex([pull(1, "a", "release"), pull(2, "b", "a")], "acme/widgets");
+        const mine = [1, 2].map((number) => ready(number, { stackNode: onto.get(number) ?? null }));
+        expect(numbers([1, 2], mine)).toEqual([]);
+    });
+
     it("stops below a PR that is not one of the viewer's", () => {
         expect(numbers([1, 9, 3], [ready(3), ready(1)])).toEqual([1]);
     });
 });
 
-describe("landingProblem", () => {
-    const live: LivePr = {
-        state: "OPEN",
-        isDraft: false,
-        mergeable: "MERGEABLE",
-        unresolvedThreads: 0,
-        queued: false,
-        autoMergeEnabled: false,
-    };
+const live: LivePr = {
+    number: 1,
+    headOid: "head-1",
+    baseRefName: "main",
+    defaultBranch: "main",
+    state: "OPEN",
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    unresolved: 0,
+    approved: true,
+    queued: false,
+    autoMergeEnabled: false,
+};
 
+describe("landingProblem", () => {
     it("finds none in a PR that is still ready", () => expect(landingProblem(live)).toBeNull());
 
     it.each<[Partial<LivePr>, string]>([
@@ -89,8 +109,41 @@ describe("landingProblem", () => {
         [{ queued: true }, "is already in the merge queue"],
         [{ autoMergeEnabled: true }, "is already set to merge"],
         [{ mergeable: "CONFLICTING" }, "has merge conflicts"],
-        [{ unresolvedThreads: 1 }, "has unresolved comments"],
+        [{ unresolved: 1 }, "has unresolved comments"],
+        [{ approved: false }, "is no longer approved"],
     ])("names what changed since the list was read: %o", (extra, problem) => {
         expect(landingProblem({ ...live, ...extra })).toBe(problem);
     });
+});
+
+describe("landingRefusal", () => {
+    const two = { ...live, number: 2, headOid: "head-2", baseRefName: "a" };
+    const changed = "Not merged: the stack on GitHub is not the one the list shows.";
+
+    it("takes one PR, and the lower part of a GitHub stack", () => {
+        expect(landingRefusal([live], null)).toBeNull();
+        expect(landingRefusal([live], [1, 2])).toBeNull();
+        expect(landingRefusal([live, two], [1, 2, 3])).toBeNull();
+    });
+
+    it.each([[[1, 5, 2]], [[2]], [[1]], [null]])("turns down 1 and 2 when GitHub's stack is %j", (stackOpen) => {
+        expect(landingRefusal([live, two], stackOpen)).toBe(changed);
+    });
+
+    it("names each PR with a problem, and a bottom one with another base", () => {
+        expect(
+            landingRefusal(
+                [
+                    { ...live, baseRefName: "release" },
+                    { ...two, approved: false },
+                ],
+                [1, 2],
+            ),
+        ).toBe("Not merged: #1 now merges into release, #2 is no longer approved.");
+    });
+});
+
+it("movedSince names the PRs whose head changed", () => {
+    const two = { ...live, number: 2 };
+    expect(movedSince([live, two], [live, { ...two, headOid: "pushed" }])).toEqual([2]);
 });
