@@ -8,8 +8,11 @@ export interface LiveCheckOptions {
     probe: () => Promise<string>;
     /** True while a refresh runs; a check then does nothing. */
     busy: () => boolean;
-    /** Called when the fingerprint moved away from the baseline. */
-    onChange: () => void;
+    /**
+     * Called when the fingerprint moved away from the baseline, with both. The next check waits for
+     * the promise it returns, if any.
+     */
+    onChange: (now: string, baseline: string) => void | Promise<void>;
 }
 
 /**
@@ -44,7 +47,9 @@ export class LiveCheck {
             const fingerprint = await this.#options.probe();
             this.#failures = 0;
             if (this.#baseline === null) this.#baseline = fingerprint;
-            else if (fingerprint !== this.#baseline && !this.#options.busy()) this.#options.onChange();
+            else if (fingerprint !== this.#baseline && !this.#options.busy()) {
+                await this.#options.onChange(fingerprint, this.#baseline);
+            }
         } catch (error) {
             console.warn("Live change check failed:", error);
             this.#skip = Math.min(2 ** this.#failures, MAX_SKIPPED_TICKS);

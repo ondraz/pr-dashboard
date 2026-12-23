@@ -96,6 +96,7 @@ export const outstandingWorkFragment = graphql(`
             position
             state
         }
+        state
         isDraft
         headRefOid
         # Each reviewer's latest approval or change request, which decides the PR's review state.
@@ -133,6 +134,12 @@ export const pullDetailFragment = graphql(`
         body
         updatedAt
         mergeable
+        labels(first: 20) {
+            nodes {
+                name
+                color
+            }
+        }
         author {
             login
         }

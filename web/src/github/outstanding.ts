@@ -58,6 +58,7 @@ export function pullDetailOf(pr: PullDetailFieldsFragment, isDraft: boolean): Pu
         mergeable: MERGEABLE[pr.mergeable] ?? null,
         updated_at: pr.updatedAt,
         user: pr.author ? { login: pr.author.login } : null,
+        labels: (pr.labels?.nodes ?? []).flatMap((label) => (label ? [{ name: label.name, color: label.color }] : [])),
         requested_reviewers: (pr.reviewRequests?.nodes ?? []).flatMap((request) => {
             const reviewer = request?.requestedReviewer;
             return reviewer && "login" in reviewer ? [{ login: reviewer.login }] : [];
@@ -140,6 +141,7 @@ export async function fetchOutstandingWork(
             if (hasNextPage && endCursor) overflowed.push({ pr, cursor: endCursor });
             found.copilot = copilotVerdict(latestCopilotReview(pullRequest.reviews?.nodes ?? []));
             found.mergeQueue = pullRequest.mergeQueueEntry ?? null;
+            found.closed = pullRequest.state === "CLOSED" || pullRequest.state === "MERGED";
             found.isDraft = pullRequest.isDraft;
             if (details && pullRequest.number !== undefined) {
                 found.detail = pullDetailOf(pullRequest as PullDetailFieldsFragment, pullRequest.isDraft);

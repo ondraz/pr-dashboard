@@ -19,6 +19,22 @@ describe("LiveCheck", () => {
         expect(onChange).not.toHaveBeenCalled();
         await check.check();
         expect(onChange).toHaveBeenCalledTimes(1);
+        expect(onChange).toHaveBeenCalledWith("b", "a");
+    });
+
+    it("does not check again until the change is dealt with", async () => {
+        const { check, probe, onChange } = setup(["b", "b"]);
+        check.setBaseline("a");
+        let finish = () => {};
+        onChange.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+        const first = check.check();
+        await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+        await check.check();
+        expect(probe).toHaveBeenCalledTimes(1);
+        finish();
+        await first;
+        await check.check();
+        expect(probe).toHaveBeenCalledTimes(2);
     });
 
     it("takes its first read as the baseline when it has none", async () => {
