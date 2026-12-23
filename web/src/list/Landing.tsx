@@ -5,11 +5,13 @@ import { useWriteAccess } from "../app/writeAccess.tsx";
 import { ConfirmLanding, MethodSelect } from "../detail/ConfirmLanding.tsx";
 import { type GitHubClient, WriteRefused } from "../github/client.ts";
 import type { MyPr } from "../github/dashboard.ts";
-import { type LandingState, landStack, loadGitHubStack, loadLandingState } from "../github/landing.ts";
+import { type LandingState, landStack, loadLandingState } from "../github/landing.ts";
 import { type Landing, landPullRequest } from "../github/manage.ts";
 import { landingProblem, landingRun, landsAlone, readyToLand } from "../logic/landing.ts";
 import { type LandAction, type MergeMethod, mergeActions } from "../logic/mergeActions.ts";
 import { type PrRoute, prRouteOf } from "../logic/prRoute.ts";
+import type { Stack } from "../logic/stacks.ts";
+import { useGitHubStack } from "./githubStackQuery.ts";
 import { PrLink } from "./PrRows.tsx";
 
 type Outcome = "Merged" | "Queued" | "Merging" | "Auto-merge on";
@@ -211,25 +213,12 @@ function WritableRow({ pr, route }: { pr: MyPr; route: PrRoute }) {
 }
 
 /** The header's button and the panel below it, for the PRs of a GitHub stack that can land together. */
-export function useStackLanding(prs: readonly MyPr[]) {
-    const { github } = useDashboardState();
-    const ready = prs.filter(readyToLand);
-    // Any member finds the stack; the lowest one keeps the question the same as PRs above come and go.
-    const route = prRouteOf(ready.at(-1)?.html_url ?? "");
-    const access = useWriteAccess(route ?? { owner: "", repo: "", number: 0 });
-    const enabled = !!github && !!route && ready.length > 1 && access.canWrite;
-    const stack = useQuery({
-        queryKey: ["github-stack", github?.id, route?.owner, route?.repo, prs.map((pr) => pr.number)],
-        enabled,
-        queryFn: () => {
-            if (!github || !route) throw new Error("Not signed in");
-            return loadGitHubStack(github.client, route);
-        },
-    });
+export function useStackLanding(stack: Stack, prs: readonly MyPr[]) {
+    const { data: githubStack } = useGitHubStack(stack, prs.filter(readyToLand).length > 1);
     const [open, setOpen] = useState(false);
     const [outcome, setOutcome] = useState<Outcome | null>(null);
 
-    const openNumbers = (enabled && stack.data) || [];
+    const openNumbers = githubStack?.open ?? [];
     const run = landingRun(openNumbers, prs);
     const offered = run.length > 1;
     // Once the stack is no longer ready, as when it joined the queue, a later offer starts afresh.

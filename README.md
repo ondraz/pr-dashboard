@@ -210,6 +210,10 @@ apply as they do on github.com; merging over the base branch's rules stays on gi
   header offers **Merge stack (4)**, or **Merge 2 of 4** when the ones above are not. It lands them together, by
   the merge queue where there is one, and stops below a colleague's PR. A stack the dashboard only infers from
   branch names has no such button
+- **Converting a stack.** A stack GitHub does not know as one, but could, has **Convert to GitHub stack** in its
+  header, or **Add to GitHub stack** when GitHub has only its lower PRs. It asks for a confirmation first: from
+  then on GitHub holds every PR in it to the base branch's rules. It is offered only for one straight line of
+  your own PRs onto the default branch, none of them from a fork
 - **Auto-merge.** While reviews or checks still stand in the way, **Enable auto-merge** sets the PR to merge
   by the chosen method once they pass, with the same confirmation; **Disable auto-merge** takes it back
 - **Merge queue.** On a base branch with a merge queue, **Add to merge queue** adds a PR that is ready, and
@@ -510,8 +514,8 @@ the review first), after which the PR, or for a viewed mark the viewed state, is
 page shows what GitHub made of it. A preview is one
 `POST /markdown` per text previewed. Managing the PR works the same way: one write per action (closing
 or reopening with a comment is two), then the PR is read again. A merge's confirmation reads GitHub's
-commit message once per method. From the list it first reads each PR it would merge; a stack with two or more
-PRs ready costs one more REST read when it is drawn, and landing one is asked about every 1.5 seconds until it is done. The reviewer menu reads the repository's users once per filter
+commit message once per method. From the list it first reads each PR it would merge; a stack that
+could be merged or converted costs one more REST read when it is drawn, and landing one is asked about every 1.5 seconds until it is done. The reviewer menu reads the repository's users once per filter
 typed (after a pause), and each tick is one write. Committing suggestions reads each changed file and its
 directory's file modes once, then makes three writes (tree, commit, branch) and resolves each thread.
 

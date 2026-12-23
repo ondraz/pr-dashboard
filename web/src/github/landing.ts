@@ -89,17 +89,6 @@ export async function loadLandingState(client: GitHubClient, route: PrRoute): Pr
     };
 }
 
-/** The open PRs of the GitHub stack the PR is in, bottom first; null when GitHub has no such stack. */
-export async function loadGitHubStack(client: GitHubClient, route: PrRoute): Promise<number[] | null> {
-    const { data } = await client.request("GET /repos/{owner}/{repo}/stacks", {
-        owner: route.owner,
-        repo: route.repo,
-        pull_request: route.number,
-    });
-    const stack = data.find((candidate) => candidate.open);
-    return stack ? stack.pull_requests.filter((pr) => pr.state === "open").map((pr) => pr.number) : null;
-}
-
 export type StackLanding = "merged" | "enqueued" | "pending";
 
 export interface StackLandingRequest {

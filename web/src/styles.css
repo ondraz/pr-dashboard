@@ -2727,6 +2727,11 @@ button.reaction {
     padding-left: 20px;
     font-size: 13px;
 }
+.convert-btn {
+    flex-shrink: 0;
+    font-size: 11px;
+    padding: 2px 10px;
+}
 .landing-prs a {
     color: var(--color-accent);
     text-decoration: none;
