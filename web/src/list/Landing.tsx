@@ -1,5 +1,5 @@
 import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useDashboardState } from "../app/DashboardProvider.tsx";
 import { useWriteAccess } from "../app/writeAccess.tsx";
 import { ConfirmLanding, MethodSelect } from "../detail/ConfirmLanding.tsx";
@@ -25,7 +25,9 @@ async function land(client: GitHubClient, shown: LandingSnapshot, landing: Landi
     if (refusal) throw new Error(refusal);
     const moved = movedSince(shown.prs, now.prs);
     if (moved.length) {
-        throw new Error(`Not merged: new commits on ${moved.map((number) => `#${number}`).join(", ")}. Look again.`);
+        throw new Error(
+            `Not merged: new commits on ${moved.map((number) => `#${number}`).join(", ")}. Cancel and open it again to see them.`,
+        );
     }
     const top = now.prs.at(-1);
     if (!top) throw new Error("Nothing to merge");
@@ -42,7 +44,23 @@ async function land(client: GitHubClient, shown: LandingSnapshot, landing: Landi
 const WAITS = new Set<LandAction>(["auto-merge", "queue-when-ready"]);
 
 const NO_ROUTE: PrRoute = { owner: "", repo: "", number: 0 };
-const landKey = (top: PrRoute) => ["land", top.owner, top.repo, top.number];
+const landKey = (routes: readonly PrRoute[]) => {
+    const { owner, repo } = routes.at(-1) ?? NO_ROUTE;
+    return ["land", owner, repo, routes.map((route) => route.number)];
+};
+
+/** Whether one of these PRs is landing now, alone or in a stack: a second merge must not cross the first. */
+function useIsLanding(routes: readonly PrRoute[]): boolean {
+    const key = landKey(routes);
+    const running = useIsMutating({
+        mutationKey: key.slice(0, 3),
+        predicate: ({ options }) => {
+            const landing = options.mutationKey?.[3];
+            return Array.isArray(landing) && routes.some((route) => landing.includes(route.number));
+        },
+    });
+    return running > 0;
+}
 
 /**
  * Asks GitHub where the PRs stand now, then for the confirmation. What it read stays put while it is open, so
@@ -73,7 +91,7 @@ function LandingPanel({
         },
     });
     const landing = useMutation({
-        mutationKey: landKey(top),
+        mutationKey: landKey(routes),
         mutationFn: async (args: Landing) => {
             if (!github || !live.data) throw new Error("Not signed in");
             return land(github.client, live.data, args);
@@ -88,6 +106,7 @@ function LandingPanel({
         },
     });
 
+    const busy = useIsLanding(routes);
     const several = routes.length > 1;
     const notice = (text: string, className = "error-text") => (
         <>
@@ -108,6 +127,9 @@ function LandingPanel({
         if (refusal) return notice(refusal);
         const actions = mergeActions(bottom.actionInput);
         const action = actions.land;
+        if (bottom.actionInput.mergeStateStatus === "UNKNOWN" && (!action || several)) {
+            return notice(`GitHub is still working out whether #${bottom.number} can merge. Try again in a moment.`);
+        }
         // Auto-merge takes one PR, so a stack waits until its bottom PR can merge.
         if (!action || (several && WAITS.has(action))) {
             return notice(
@@ -133,12 +155,7 @@ function LandingPanel({
                     </ol>
                 )}
                 <div className="merge-land">
-                    <MethodSelect
-                        methods={actions.methods}
-                        method={method}
-                        disabled={landing.isPending}
-                        onPick={setPicked}
-                    />
+                    <MethodSelect methods={actions.methods} method={method} disabled={busy} onPick={setPicked} />
                 </div>
                 <ConfirmLanding
                     // Each method has a message of its own, so an edit must not carry over.
@@ -147,7 +164,7 @@ function LandingPanel({
                     action={action}
                     method={method}
                     {...(several ? { withMessage: false } : {})}
-                    busy={landing.isPending}
+                    busy={busy}
                     error={landing.error}
                     onCancel={onClose}
                     onConfirm={(message) => landing.mutate({ land: action, method, message })}
@@ -177,13 +194,9 @@ function useLanding(offer: Offer | null) {
     // Stays as it was opened while the list or the write access changes, so that its outcome can be read.
     const [opened, setOpened] = useState<PrRoute[] | null>(null);
     const [outcome, setOutcome] = useState<Outcome | null>(null);
-    const top = (opened ?? offer?.routes)?.at(-1) ?? NO_ROUTE;
-    const busy = useIsMutating({ mutationKey: landKey(top) }) > 0;
-    const offered = !!offer;
+    const busy = useIsLanding(opened ?? offer?.routes ?? []);
     // Once it is no longer ready, as when it joined the queue, a later offer starts afresh.
-    useEffect(() => {
-        if (!offered) setOutcome(null);
-    }, [offered]);
+    if (!offer && outcome) setOutcome(null);
 
     const panel = opened && (
         <LandingPanel

@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useDashboardState } from "../app/DashboardProvider.tsx";
 import { useWriteAccess } from "../app/writeAccess.tsx";
@@ -11,6 +11,8 @@ import { githubStackKey, stackRoute, useGitHubStack } from "./githubStackQuery.t
 import { PrLink } from "./PrRows.tsx";
 
 const LABEL = { create: "Convert to GitHub stack", add: "Add to GitHub stack" } as const;
+
+const convertKey = (route: PrRoute | null) => ["convert-stack", route?.owner, route?.repo, route?.number];
 
 function ConversionPanel({
     stack,
@@ -27,6 +29,7 @@ function ConversionPanel({
     const access = useWriteAccess(route);
     const queryClient = useQueryClient();
     const convert = useMutation({
+        mutationKey: convertKey(route),
         mutationFn: () => {
             if (!github) throw new Error("Not signed in");
             return convertStack(github.client, route, conversion);
@@ -85,6 +88,7 @@ export function useStackConversion(stack: Stack) {
     // Stays as it was opened, so that a refusal can be read although it takes the write access away.
     const [opened, setOpened] = useState<StackConversion | null>(null);
     const route = stackRoute(stack);
+    const busy = useIsMutating({ mutationKey: convertKey(route) }) > 0;
     // Undefined until GitHub answered, and when it could not.
     const conversion = chain && existing !== undefined ? stackConversion(chain, existing) : null;
     return {
@@ -93,6 +97,7 @@ export function useStackConversion(stack: Stack) {
                 type="button"
                 className="step-btn convert-btn"
                 aria-expanded={!!opened}
+                disabled={busy}
                 title="GitHub does not keep all of these PRs as one stack; as one, they can merge together"
                 onClick={() => setOpened(opened ? null : conversion)}
             >

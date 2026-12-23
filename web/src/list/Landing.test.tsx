@@ -28,6 +28,7 @@ let live: Record<string, unknown>;
 /** Over `live`, for one PR. */
 let liveOf: Record<number, Record<string, unknown>>;
 let refused: boolean;
+let headline: string;
 let githubStack: number[] | null;
 let stackRefusal: string | null;
 const stackJson = (open: number[]) => ({
@@ -127,7 +128,7 @@ const server = setupServer(
         HttpResponse.json({
             data: {
                 repository: {
-                    pullRequest: { viewerMergeHeadlineText: "Change it", viewerMergeBodyText: "All of it" },
+                    pullRequest: { viewerMergeHeadlineText: headline, viewerMergeBodyText: "All of it" },
                 },
             },
         }),
@@ -155,6 +156,15 @@ const row = (number: number) => {
     if (!(found instanceof HTMLElement)) throw new Error(`No row for ${number}`);
     return within(found);
 };
+const settled = () => waitFor(() => expect(queryClients.every((client) => client.isFetching() === 0)).toBe(true));
+
+async function refreshList() {
+    await settled();
+    vi.setSystemTime(Date.now() + 60_000);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await settled();
+}
+
 const mergeButton = (number: number) => row(number).queryByRole("button", { name: "Merge" });
 
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
@@ -176,6 +186,7 @@ beforeEach(() => {
     live = {};
     liveOf = {};
     refused = false;
+    headline = "Change it";
     githubStack = [1, 2, 3];
     stackRefusal = null;
     mergeResults = [];
@@ -251,9 +262,9 @@ describe("merging one PR from the list", () => {
         fireEvent.click(row(1).getByRole("button", { name: "Merge" }));
         fireEvent.change(await row(1).findByLabelText("Commit headline"), { target: { value: "For the squash" } });
         fireEvent.change(row(1).getByLabelText("Merge method"), { target: { value: "MERGE" } });
-        const headline = await row(1).findByLabelText("Commit headline");
-        expect(headline).toHaveProperty("value", "Change it");
-        fireEvent.change(headline, { target: { value: "Mine" } });
+        const input = await row(1).findByLabelText("Commit headline");
+        expect(input).toHaveProperty("value", "Change it");
+        fireEvent.change(input, { target: { value: "Mine" } });
         fireEvent.click(row(1).getByRole("button", { name: "Confirm merge" }));
         expect(await row(1).findByText("Merged", {}, { timeout: 4000 })).toBeTruthy();
         expect(writes).toEqual([
@@ -266,6 +277,26 @@ describe("merging one PR from the list", () => {
                 commit_message: "All of it",
             },
         ]);
+    });
+
+    it("reads the PR and its commit message again when it is opened again", async () => {
+        live = { isMergeQueueEnabled: false };
+        const cancel = async () => {
+            fireEvent.click(row(4).getByRole("button", { name: "Cancel" }));
+            // What was read is dropped in the next task, sooner than anybody clicks again.
+            await new Promise((resolve) => setTimeout(resolve));
+        };
+        await open();
+        fireEvent.click(row(4).getByRole("button", { name: "Merge" }));
+        expect(await row(4).findByDisplayValue("Change it")).toBeTruthy();
+        await cancel();
+        headline = "Changed since";
+        fireEvent.click(row(4).getByRole("button", { name: "Merge" }));
+        expect(await row(4).findByDisplayValue("Changed since")).toBeTruthy();
+        await cancel();
+        liveOf = { 4: { isDraft: true } };
+        fireEvent.click(row(4).getByRole("button", { name: "Merge" }));
+        expect(await row(4).findByText("Not merged: #4 is a draft.")).toBeTruthy();
     });
 
     it("is not offered to a read-only token", async () => {
@@ -328,6 +359,50 @@ describe("merging a stack from the list", () => {
         expect(screen.queryByRole("button", { name: /^Merge/ })).toBeNull();
     });
 
+    it("follows GitHub's stack when the list is refreshed", async () => {
+        await open();
+        await screen.findByRole("button", { name: "Merge stack (3)" });
+        githubStack = [1, 2];
+        await refreshList();
+        expect(await screen.findByRole("button", { name: "Merge stack (2)" })).toBeTruthy();
+    });
+
+    it("does not let its bottom PR merge meanwhile, and offers it again after it left the queue", async () => {
+        await open();
+        fireEvent.click(await screen.findByRole("button", { name: "Merge stack (3)" }));
+        fireEvent.click(await screen.findByRole("button", { name: "Confirm add to merge queue" }));
+        await waitFor(() => expect(mergeButton(1)).toHaveProperty("disabled", true));
+        expect(mergeButton(4)).toHaveProperty("disabled", false);
+        expect(screen.getByRole("button", { name: "Merge stack (3)" })).toHaveProperty("disabled", true);
+        // The list sees it leave before the merge answers.
+        approved = new Set([4]);
+        await refreshList();
+        expect(mergeButton(1)).toBeNull();
+        mergeResults = [{ status: "enqueued", details: { message: "Queued" } }];
+        await waitFor(() => expect(screen.queryByRole("region", { name: "Merge stack" })).toBeNull(), {
+            timeout: 4000,
+        });
+        approved = new Set(NUMBERS);
+        await refreshList();
+        expect(await screen.findByRole("button", { name: "Merge stack (3)" })).toHaveProperty("disabled", false);
+        expect(screen.queryByText("Queued")).toBeNull();
+    });
+
+    it("says that GitHub still works on it, and offers no second confirmation", async () => {
+        server.use(
+            http.put(`${API}/repos/acme/widgets/pulls/3/merge-async`, () =>
+                HttpResponse.json({ status: "pending", details: { message: "Working" } }, { status: 202 }),
+            ),
+        );
+        await open();
+        fireEvent.click(await screen.findByRole("button", { name: "Merge stack (3)" }));
+        fireEvent.click(await screen.findByRole("button", { name: "Confirm add to merge queue" }));
+        expect(await screen.findByText(/GitHub is still merging/)).toBeTruthy();
+        expect(screen.queryByRole("button", { name: /^Confirm/ })).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "Close" }));
+        expect(screen.getByRole("button", { name: "Merge stack (3)" })).toHaveProperty("disabled", false);
+    });
+
     it("waits until the bottom PR can merge", async () => {
         live = { mergeStateStatus: "BLOCKED" };
         await open();
@@ -345,7 +420,6 @@ describe("merging a stack from the list", () => {
 });
 
 describe("converting a stack to a GitHub stack", () => {
-    const settled = () => waitFor(() => expect(queryClients.every((client) => client.isFetching() === 0)).toBe(true));
     const convertButton = () => screen.queryByRole("button", { name: /^(Convert|Add) to GitHub stack$/ });
 
     it("makes the stack on the second click, which then can merge", async () => {
@@ -372,6 +446,26 @@ describe("converting a stack to a GitHub stack", () => {
         fireEvent.click(screen.getByRole("button", { name: "Confirm add" }));
         await waitFor(() => expect(convertButton()).toBeNull());
         expect(writes).toEqual([{ name: "add to stack", pull_requests: [3] }]);
+    });
+
+    it("takes no second conversion while one runs", async () => {
+        githubStack = null;
+        let answer = () => {};
+        const answered = new Promise<void>((resolve) => {
+            answer = resolve;
+        });
+        server.use(
+            http.post(`${API}/repos/acme/widgets/stacks`, async () => {
+                await answered;
+                return HttpResponse.json(stackJson([1, 2, 3]), { status: 201 });
+            }),
+        );
+        await open();
+        fireEvent.click(await screen.findByRole("button", { name: "Convert to GitHub stack" }));
+        fireEvent.click(screen.getByRole("button", { name: "Confirm convert" }));
+        await waitFor(() => expect(convertButton()).toHaveProperty("disabled", true));
+        answer();
+        expect(await screen.findByRole("button", { name: "Merge stack (3)" })).toBeTruthy();
     });
 
     it("says why GitHub refused, and stays open", async () => {
