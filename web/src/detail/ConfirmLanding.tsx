@@ -65,7 +65,9 @@ export function ConfirmLanding({
     const text = useQuery({
         queryKey: ["merge-text", github?.id, route.owner, route.repo, route.number, method],
         enabled: !!github && withMessage && !!method,
+        // Stays put while it is edited, but opening it again must show what later commits made of it.
         staleTime: Number.POSITIVE_INFINITY,
+        gcTime: 0,
         queryFn: () => {
             if (!github || !method) throw new Error("Not signed in");
             return loadMergeText(github.client, route, method);

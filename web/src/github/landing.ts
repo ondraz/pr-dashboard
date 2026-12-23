@@ -138,7 +138,10 @@ export async function loadSettledLanding(
     for (let reads = 1; ; reads++) {
         const landing = await loadLanding(client, routes);
         const unknown = landing.prs.some(
-            (pr) => pr.mergeable === "UNKNOWN" || pr.actionInput.mergeStateStatus === "UNKNOWN",
+            // It never settles for a closed PR, and the merge state counts only for the bottom one.
+            (pr, i) =>
+                pr.state === "OPEN" &&
+                (pr.mergeable === "UNKNOWN" || (i === 0 && pr.actionInput.mergeStateStatus === "UNKNOWN")),
         );
         if (!unknown || reads >= UNKNOWN_READS) return landing;
         await sleep(pollMs);

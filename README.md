@@ -511,8 +511,9 @@ the review first), after which the PR, or for a viewed mark the viewed state, is
 page shows what GitHub made of it. A preview is one
 `POST /markdown` per text previewed. Managing the PR works the same way: one write per action (closing
 or reopening with a comment is two), then the PR is read again. A merge's confirmation reads GitHub's
-commit message once per method. From the list it reads each PR it would merge, their review state and
-their GitHub stack, once for the confirmation and once more on confirming. A stack with two or more
+commit message each time it opens and per method picked. From the list it reads each PR it would merge,
+their review state and their GitHub stack, for the confirmation (up to five times while GitHub works out
+whether they can merge) and once more on confirming. A stack with two or more
 PRs ready costs one more REST read per refresh, and landing one is asked about every 1.5 seconds
 for up to a minute. The reviewer menu reads the repository's users once per filter
 typed (after a pause), and each tick is one write. Committing suggestions reads each changed file and its
