@@ -30,6 +30,7 @@ let liveOf: Record<number, Record<string, unknown>>;
 let refused: boolean;
 let headline: string;
 let githubStack: number[] | null;
+let stackRefusal: string | null;
 const stackJson = (open: number[]) => ({
     number: 90,
     open: true,
@@ -51,6 +52,20 @@ const server = setupServer(
     http.get(`${API}/repos/acme/widgets/stacks`, ({ request }) => {
         const number = Number(new URL(request.url).searchParams.get("pull_request"));
         return HttpResponse.json(githubStack?.includes(number) ? [stackJson(githubStack)] : []);
+    }),
+    http.post(`${API}/repos/acme/widgets/stacks`, async ({ request }) => {
+        const { pull_requests } = (await request.json()) as { pull_requests: number[] };
+        writes.push({ name: "create stack", pull_requests });
+        if (refused) return HttpResponse.json({ message: "Resource not accessible" }, { status: 403 });
+        if (stackRefusal) return HttpResponse.json({ message: stackRefusal }, { status: 422 });
+        githubStack = pull_requests;
+        return HttpResponse.json(stackJson(githubStack), { status: 201 });
+    }),
+    http.post(`${API}/repos/acme/widgets/stacks/90/add`, async ({ request }) => {
+        const { pull_requests } = (await request.json()) as { pull_requests: number[] };
+        writes.push({ name: "add to stack", pull_requests });
+        githubStack = [...(githubStack ?? []), ...pull_requests];
+        return HttpResponse.json(stackJson(githubStack));
     }),
     http.put(`${API}/repos/acme/widgets/pulls/:number/merge-async`, async ({ params, request }) => {
         writes.push({ number: Number(params.number), ...((await request.json()) as object) });
@@ -173,6 +188,7 @@ beforeEach(() => {
     refused = false;
     headline = "Change it";
     githubStack = [1, 2, 3];
+    stackRefusal = null;
     mergeResults = [];
     writes.length = 0;
 });
@@ -400,5 +416,95 @@ describe("merging a stack from the list", () => {
         await waitFor(() => expect(queryClients.every((client) => client.isFetching() === 0)).toBe(true));
         expect(screen.queryByRole("button", { name: /Merge (stack|\d)/ })).toBeNull();
         expect(mergeButton(1)).toBeTruthy();
+    });
+});
+
+describe("converting a stack to a GitHub stack", () => {
+    const convertButton = () => screen.queryByRole("button", { name: /^(Convert|Add) to GitHub stack$/ });
+
+    it("makes the stack on the second click, which then can merge", async () => {
+        githubStack = null;
+        await open();
+        fireEvent.click(await screen.findByRole("button", { name: "Convert to GitHub stack" }));
+        const panel = within(screen.getByRole("region", { name: "Convert to GitHub stack" }));
+        expect(panel.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+            "#1 Change 1",
+            "#2 Change 2",
+            "#3 Change 3",
+        ]);
+        expect(writes).toEqual([]);
+        fireEvent.click(panel.getByRole("button", { name: "Confirm convert" }));
+        expect(await screen.findByRole("button", { name: "Merge stack (3)" })).toBeTruthy();
+        expect(writes).toEqual([{ name: "create stack", pull_requests: [1, 2, 3] }]);
+        expect(convertButton()).toBeNull();
+    });
+
+    it("adds only the PRs GitHub's stack lacks", async () => {
+        githubStack = [1, 2];
+        await open();
+        fireEvent.click(await screen.findByRole("button", { name: "Add to GitHub stack" }));
+        fireEvent.click(screen.getByRole("button", { name: "Confirm add" }));
+        await waitFor(() => expect(convertButton()).toBeNull());
+        expect(writes).toEqual([{ name: "add to stack", pull_requests: [3] }]);
+    });
+
+    it("takes no second conversion while one runs", async () => {
+        githubStack = null;
+        let answer = () => {};
+        const answered = new Promise<void>((resolve) => {
+            answer = resolve;
+        });
+        server.use(
+            http.post(`${API}/repos/acme/widgets/stacks`, async () => {
+                await answered;
+                return HttpResponse.json(stackJson([1, 2, 3]), { status: 201 });
+            }),
+        );
+        await open();
+        fireEvent.click(await screen.findByRole("button", { name: "Convert to GitHub stack" }));
+        fireEvent.click(screen.getByRole("button", { name: "Confirm convert" }));
+        await waitFor(() => expect(convertButton()).toHaveProperty("disabled", true));
+        answer();
+        expect(await screen.findByRole("button", { name: "Merge stack (3)" })).toBeTruthy();
+    });
+
+    it("says why GitHub refused, and stays open", async () => {
+        githubStack = null;
+        stackRefusal = "Pull requests cannot form a valid stack";
+        await open();
+        fireEvent.click(await screen.findByRole("button", { name: "Convert to GitHub stack" }));
+        fireEvent.click(screen.getByRole("button", { name: "Confirm convert" }));
+        expect(await screen.findByText(/cannot form a valid stack/)).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Confirm convert" })).toBeTruthy();
+    });
+
+    it("still says why when GitHub refuses the sign-in", async () => {
+        githubStack = null;
+        refused = true;
+        await open();
+        fireEvent.click(await screen.findByRole("button", { name: "Convert to GitHub stack" }));
+        fireEvent.click(screen.getByRole("button", { name: "Confirm convert" }));
+        expect(await screen.findByText("Resource not accessible")).toBeTruthy();
+        expect(convertButton()).toBeNull();
+    });
+
+    it("is not offered for a whole GitHub stack, a colleague's PR or a read-only token", async () => {
+        await open();
+        await screen.findByRole("button", { name: "Merge stack (3)" });
+        expect(convertButton()).toBeNull();
+        cleanup();
+
+        githubStack = null;
+        pulls[2] = pullJson("acme/widgets", 2, "two", "one", { user: { login: "bob" } });
+        await open();
+        await settled();
+        expect(convertButton()).toBeNull();
+        cleanup();
+
+        pulls[2] = pullJson("acme/widgets", 2, "two", "one");
+        sessionStorage.setItem("gh_token", "ghp_test");
+        await open({ ...signedIn, token: async () => ({ status: "signed-out", configured: true }) });
+        await settled();
+        expect(convertButton()).toBeNull();
     });
 });

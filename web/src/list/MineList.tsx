@@ -16,6 +16,7 @@ import { ChevronIcon, LinkIcon, RepoIcon } from "./icons.tsx";
 import { RowLanding, useStackLanding } from "./Landing.tsx";
 import type { Grouping } from "./listView.ts";
 import { ContextItem, External, type FeatureBadgeProps, PrItem, UnresolvedTotal } from "./PrRows.tsx";
+import { useStackConversion } from "./StackConversion.tsx";
 import { memberPrs, StackGroup as StackGroupView } from "./StackGroup.tsx";
 
 interface ListContext {
@@ -67,6 +68,7 @@ function StackReview({ prs }: { prs: MyPr[] }) {
 function StackGroup({ stack, members, ctx }: { stack: Stack; members: StackMember<MyPr>[]; ctx: ListContext }) {
     const prs = memberPrs(members);
     const landing = useStackLanding(stack, prs);
+    const conversion = useStackConversion(stack);
     return (
         <StackGroupView
             stack={stack}
@@ -77,10 +79,16 @@ function StackGroup({ stack, members, ctx }: { stack: Stack; members: StackMembe
                 <>
                     <UnresolvedTotal prs={prs} />
                     <StackReview prs={prs} />
+                    {conversion.button}
                     {landing.button}
                 </>
             }
-            panel={landing.panel}
+            panel={
+                <>
+                    {conversion.panel}
+                    {landing.panel}
+                </>
+            }
             renderPr={(pr) => <Pr pr={pr} ctx={ctx} />}
             now={ctx.now}
         />
