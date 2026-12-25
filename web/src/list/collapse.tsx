@@ -68,8 +68,8 @@ export function useCollapse(key: string) {
             tabIndex: 0,
             "aria-expanded": !isCollapsed,
             onClick: (event: MouseEvent) => {
-                // Links in a header keep working.
-                if (event.target instanceof Element && event.target.closest("a")) return;
+                // Links and buttons in a header keep working.
+                if (event.target instanceof Element && event.target.closest("a, button")) return;
                 toggle();
             },
             onKeyDown: (event: KeyboardEvent) => {

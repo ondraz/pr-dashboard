@@ -26,6 +26,7 @@ export function StackGroup<P extends { number: number }>({
     members,
     collapseKey,
     status,
+    panel,
     renderPr,
     now,
 }: {
@@ -34,6 +35,8 @@ export function StackGroup<P extends { number: number }>({
     collapseKey: string;
     /** What the header says about the listed members, such as their unresolved total. */
     status: ReactNode;
+    /** Opened from the header, so it shows even while the stack is collapsed. */
+    panel?: ReactNode;
     renderPr: (pr: P) => ReactNode;
     now: number;
 }) {
@@ -48,6 +51,7 @@ export function StackGroup<P extends { number: number }>({
                 {stack.rootBaseRef && <span className="stack-onto">onto {stack.rootBaseRef}</span>}
                 <span className="stack-status">{status}</span>
             </div>
+            {panel}
             {!collapsed && (
                 <div className="stack-body">
                     {members.map((member) =>

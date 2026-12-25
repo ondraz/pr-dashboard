@@ -229,11 +229,14 @@ export function PrItem({
     pr,
     session,
     feature,
+    landing,
     now,
 }: {
     pr: MyPr;
     session: PrSession | undefined;
     feature: FeatureBadgeProps | null;
+    /** The Merge button and its confirmation, which wraps below the row. */
+    landing?: ReactNode;
     now: number;
 }) {
     return (
@@ -257,6 +260,7 @@ export function PrItem({
             <SessionBadge session={session} sessionRole="made" />
             <UnresolvedBadge pr={pr} />
             <ReviewState pr={pr} />
+            {landing}
             <div className="pr-updated">{timeAgo(pr.updated_at, now)}</div>
         </div>
     );

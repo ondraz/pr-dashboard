@@ -413,6 +413,15 @@ export type ReviewThreadsPageQuery = { repository: { pullRequest: { reviewThread
                 | { login: string }
                | null } | null> | null } } | null> | null } } | null } | null };
 
+export type LandingStateQueryVariables = Exact<{
+  owner: string;
+  name: string;
+  number: number;
+}>;
+
+
+export type LandingStateQuery = { repository: { pullRequest: { id: string, number: number, title: string, state: PullRequestState, isDraft: boolean, baseRefName: string, headRefOid: string, mergeable: MergeableState, mergeStateStatus: MergeStateStatus, viewerCanUpdate: boolean, viewerCanEditFiles: boolean, viewerCanUpdateBranch: boolean, viewerCanEnableAutoMerge: boolean, viewerCanDisableAutoMerge: boolean, viewerCanClose: boolean, viewerCanReopen: boolean, isMergeQueueEnabled: boolean, mergeQueueEntry: { position: number } | null, autoMergeRequest: { mergeMethod: PullRequestMergeMethod } | null, baseRepository: { mergeCommitAllowed: boolean, squashMergeAllowed: boolean, rebaseMergeAllowed: boolean, viewerDefaultMergeMethod: PullRequestMergeMethod, defaultBranchRef: { name: string } | null } | null } | null } | null };
+
 export type PullRequestMergeTextQueryVariables = Exact<{
   owner: string;
   name: string;
@@ -2127,6 +2136,50 @@ export const ReviewThreadsPageDocument = new TypedDocumentString(`
     }
   }
 }`) as unknown as TypedDocumentString<ReviewThreadsPageQuery, ReviewThreadsPageQueryVariables>;
+export const LandingStateDocument = new TypedDocumentString(`
+    query LandingState($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      id
+      number
+      title
+      state
+      isDraft
+      baseRefName
+      headRefOid
+      mergeable
+      mergeStateStatus
+      mergeQueueEntry {
+        position
+      }
+      autoMergeRequest {
+        mergeMethod
+      }
+      baseRepository {
+        defaultBranchRef {
+          name
+        }
+      }
+      ...PullRequestManageFields
+    }
+  }
+}
+    fragment PullRequestManageFields on PullRequest {
+  viewerCanUpdate
+  viewerCanEditFiles
+  viewerCanUpdateBranch
+  viewerCanEnableAutoMerge
+  viewerCanDisableAutoMerge
+  viewerCanClose
+  viewerCanReopen
+  isMergeQueueEnabled
+  baseRepository {
+    mergeCommitAllowed
+    squashMergeAllowed
+    rebaseMergeAllowed
+    viewerDefaultMergeMethod
+  }
+}`) as unknown as TypedDocumentString<LandingStateQuery, LandingStateQueryVariables>;
 export const PullRequestMergeTextDocument = new TypedDocumentString(`
     query PullRequestMergeText($owner: String!, $name: String!, $number: Int!, $method: PullRequestMergeMethod!) {
   repository(owner: $owner, name: $name) {
