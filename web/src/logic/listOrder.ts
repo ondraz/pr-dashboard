@@ -1,7 +1,14 @@
 import { type AuthorFilter, filterAuthors } from "./authors.ts";
 import { applyFilters, type ListFilters } from "./filters.ts";
-import { type LayoutPr, listLayout, type Row, type StackedPr, stackedRepos } from "./layout.ts";
-import { type MyReviewStanding, reviewedGroups } from "./reviews.ts";
+import {
+    type LayoutPr,
+    listLayout,
+    type ReviewedStackedPr,
+    type Row,
+    reviewedLayout,
+    type StackedPr,
+    stackedRepos,
+} from "./layout.ts";
 import type { StackNode } from "./stacks.ts";
 import type { Tab } from "./tabs.ts";
 
@@ -43,7 +50,7 @@ function rowUrls(rows: readonly Row<Listed>[]): string[] {
 export function listOrder<
     M extends Listed & LayoutPr,
     W extends Listed & StackedPr,
-    R extends Listed & Pick<MyReviewStanding, "myVerdict" | "updatedSinceReview">,
+    R extends Listed & ReviewedStackedPr,
 >(data: ListedPrs<M, W, R>, view: ListView, now: number = Date.now()): string[] {
     if (view.tab === "reviews") {
         const waiting = filterAuthors(applyFilters(data.waiting, view.filters, now), view.authors);
@@ -51,7 +58,7 @@ export function listOrder<
     }
     if (view.tab === "reviewed") {
         const reviewed = filterAuthors(applyFilters(data.reviewed, view.filters, now), view.authors);
-        return reviewedGroups(reviewed).flatMap(({ prs }) => prs.map((pr) => pr.html_url));
+        return reviewedLayout(reviewed).flatMap((section) => rowUrls(section.rows));
     }
     const layout = listLayout(applyFilters(data.mine, view.filters, now), data.repoNodes, view.grouping);
     return [

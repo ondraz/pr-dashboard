@@ -57,7 +57,12 @@ export type WaitingPr = SearchHit &
     };
 
 /** An open PR the viewer reviewed and is not asked to review again. */
-export type ReviewedPr = SearchHit & ListedFields & MyReviewStanding;
+export type ReviewedPr = SearchHit &
+    ListedFields &
+    MyReviewStanding & {
+        /** Where it sits among the other reviewed PRs and what they are stacked on. */
+        stackNode: StackNode | null;
+    };
 
 export interface DashboardData {
     mine: MyPr[];
@@ -104,8 +109,8 @@ const keyOf = (pr: PrRef) => `${pr.repoFullName}#${pr.number}`;
 
 /**
  * Everything the three tabs show. The searches run first; then the batched GraphQL reads (threads,
- * reviews, draft state and head of every listed PR, ten to a query, and for the viewer's own PRs
- * and the ones waiting for their review the branches, reviewers and auto-merge the stacks need),
+ * reviews, draft state and head of every listed PR, ten to a query, with the branches, reviewers and
+ * auto-merge the stacks need),
  * each tab's through its own small pool. REST is left to looking up the colleague PRs a stack sits
  * on, since a request per PR is what trips GitHub's secondary limit. A PR whose batch fails drops out of its stack and shows no
  * unresolved count or review state; a failed search fails the load.
@@ -157,7 +162,7 @@ export async function loadDashboard(
         console.warn("Failed to read review threads on requested PRs:", error);
         return null;
     });
-    const reviewedWorkPromise = fetchOutstandingWork(client, reviewedHits.map(refOf), { login }).catch(
+    const reviewedWorkPromise = fetchOutstandingWork(client, reviewedHits.map(refOf), { login, details: true }).catch(
         (error: unknown) => {
             console.warn("Failed to read reviews on reviewed PRs:", error);
             return null;
@@ -215,6 +220,7 @@ export async function loadDashboard(
         );
     const stackIndexes = stackIndexesOf(mineHits, outstandingPromise, () => progress.advance("repos"));
     const waitingStackIndexes = stackIndexesOf(requestedHits, requestedWorkPromise);
+    const reviewedStackIndexes = stackIndexesOf(reviewedHits, reviewedWorkPromise);
 
     const enriched = await Promise.all(
         mineHits.map(async (hit) => {
@@ -265,7 +271,13 @@ export async function loadDashboard(
     );
 
     const reviewedWork = await reviewedWorkPromise;
-    const reviewed: ReviewedPr[] = reviewedHits.map((hit) => withMyReview(hit, reviewedWork));
+    const reviewed: ReviewedPr[] = await Promise.all(
+        reviewedHits.map(async (hit) => {
+            const pr = withMyReview(hit, reviewedWork);
+            const node = (await reviewedStackIndexes.get(pr.repoFullName))?.get(hit.number) ?? null;
+            return { ...pr, stackNode: node };
+        }),
+    );
 
     return { mine, waiting, reviewed, repoNodes, fingerprint: await baseline };
 }
